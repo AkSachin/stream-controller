@@ -1,0 +1,81 @@
+# Stream Controller
+
+Control VLC on an Android TV or Google TV from an Android phone or a Windows PC. The TV streams the video directly from the link. The controller sends the link, optional subtitles, and playback commands over your local network.
+
+## What to install
+
+Open **[Releases](../../releases/latest)** and expand **Assets**. Download the files for your devices. The source code archives are for developers.
+
+| Device | Install | Purpose |
+| --- | --- | --- |
+| Android TV or Google TV | **[VLC for Android](https://play.google.com/store/apps/details?id=org.videolan.vlc)** and `StreamController-tv-1.1.apk` | Both are required. The receiver accepts commands and VLC plays the video. |
+| Android phone | `StreamController-phone-1.1.apk` | Phone remote |
+| Windows 10 or 11 PC | `StreamController-Windows-Setup-1.1.exe` | Installs the desktop remote and Start menu shortcut |
+
+Use either remote or both. The Android apps require Android 8.0 or later. You do not need VLC on the phone or PC, a USB cable, ADB, or Android Studio to use the apps.
+
+## Set up the TV first
+
+1. On your TV, open **Google Play Store**, search for **VLC for Android** by VideoLAN, and install it. Open VLC once to complete setup. Allow media access if you plan to use external subtitles.
+2. Transfer the **TV APK** to the TV using a USB drive or a file transfer app. Open the APK in a file manager and choose **Install**. If Android asks, allow that file manager to install unknown apps. You can turn this permission off after installation.
+3. Open **Stream Controller Receiver**. Look for the green **Receiver running** indicator. If it is red, choose **Start receiver**.
+4. To launch videos while the TV is on the Home screen, select **Enable playback from Home**. In **Display over other apps**, choose **Stream Controller Receiver** and allow access. Return to the receiver to check the setting. If this option is unavailable, keep the receiver visible when starting playback.
+5. Optional — enable **Start receiver when TV boots**. Repeat setup on each TV you want to control.
+
+**Use only on a trusted private network.** The receiver accepts commands without pairing over unencrypted HTTP on TCP port 8765. Other devices on that network can control playback. Do not expose the port to the internet. Treat stream URLs as sensitive if they contain access tokens.
+
+## Set up a remote
+
+### Android phone
+
+Open the **phone APK** on the phone and install it. If prompted, allow installation from the browser or file manager you used. Launch **Stream Controller** and choose your TV by name and IP address. Use **Find TV** to refresh the list.
+
+### Windows
+
+Close any previous copy of Stream Controller, run the **Setup EXE**, and open **Stream Controller** from Start. The installer is per user. Windows may show an unknown publisher warning because the Windows binaries are unsigned. Verify the download against the release checksums.
+
+Alternatively, use the **portable EXE** without installing, or use the **MSI** instead of Setup. Choose only one Windows package. The app requires .NET Framework 4.8.
+
+## Play a video
+
+1. Connect the TV and remote to the same local network. Select the TV.
+2. Paste a direct HTTP or HTTPS video URL and select **Play on TV**. The clipboard icon pastes and plays in one action. A webpage requiring a browser sign-in is not a direct stream.
+3. Use **Play**, **Pause**, and **Stop** to control playback. Sending a new link replaces the stream on the selected TV. Switching TVs by itself does not interrupt playback.
+4. For subtitles, select a UTF-8 SRT file up to 2 MB before playing, or choose **Add SRT to current stream**. VLC reopens the stream and attempts to resume. Live and non-seekable streams may restart.
+5. **Play again** requests VLC's saved position when available. History stores up to 100 links per TV on each controller independently. Use **Remove** for one link or **Clear history** for the selected TV. Subtitle files are not stored in history.
+
+Both controllers default to dark mode. Use the sun and moon switch to change themes.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| TV missing from the list | Confirm the receiver is running. Avoid guest Wi-Fi or client isolation. Discovery uses mDNS (`_streamctl._tcp`, UDP 5353). On Windows you can enter the TV's IPv4 address manually. |
+| Playback works only while the receiver is open | Check **Display over other apps** on the TV. Some TV firmware restricts background launches. |
+| VLC opens but nothing plays | Test the link in VLC on the TV and check that it has not expired. |
+| Subtitles do not appear | Check the SRT timestamps, encoding and VLC's file access on the TV. |
+| Android says an update is incompatible | The installed APK may use a different signing key. Use a matching signed update. Uninstalling the old app clears local settings and history. |
+
+## Build from source
+
+### Android
+
+Install Android SDK 35 and use the bundled Gradle wrapper. The project specifies the Gradle daemon JVM in `gradle/gradle-daemon-jvm.properties`. Open the repository in Android Studio, or configure your local Android SDK and run the following from the project root.
+
+```powershell
+.\gradlew.bat :phone:assembleDebug :tv:assembleDebug
+```
+
+On macOS or Linux, run `./gradlew :phone:assembleDebug :tv:assembleDebug`. APKs are written to `phone/build/outputs/apk/debug/` and `tv/build/outputs/apk/debug/`.
+
+For distribution, use **Build → Generate Signed App Bundle or APK → APK** in Android Studio and sign each module with your own private key. Keep signing keys outside the repository. The v1.1 release uses the original development certificate for compatibility with existing installations.
+
+### Windows desktop
+
+On 64-bit Windows with .NET Framework 4.8 and Windows PowerShell, run from the project root.
+
+```powershell
+.\desktop\build.cmd
+```
+
+Run `desktop\StreamController.exe`. To build the per-user installer, run `.\desktop\Package.ps1` in Windows PowerShell. The script uses Windows Installer and MakeCab and writes the Windows packages to `Releases/1.1/`.

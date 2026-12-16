@@ -1,0 +1,35 @@
+# Local configuration, IDE and caches
+.idea/
+.gradle/
+.kotlin/
+.vscode/
+*.iml
+local.properties
+.env*
+.DS_Store
+Thumbs.db
+
+# Private signing material
+*.keystore
+*.jks
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+
+# Build outputs and packages
+build/
+out/
+captures/
+.externalNativeBuild/
+.cxx/
+/Releases/
+*.exe
+*.msi
+*.apk
+*.aab
+*.idsig
+*.zip
+*.log
+*.pdb
