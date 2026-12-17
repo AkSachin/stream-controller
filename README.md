@@ -8,8 +8,6 @@ Control VLC on an Android TV or Google TV from an Android phone or a Windows PC.
 | :---: | :---: |
 | [<img src="docs/screenshots/android.png" alt="Android remote searching for a TV, with video URL, playback and subtitle controls" width="270">](docs/screenshots/android.png) | [<img src="docs/screenshots/windows.png" alt="Windows remote with Fire TV selected, playback controls and recent history" width="600">](docs/screenshots/windows.png) |
 
-Select an image to enlarge it. Both previews are edited for privacy.
-
 ## What to install
 
 Open **[Releases](../../releases/latest)** and expand **Assets**. Download the files for your devices. The source code archives are for developers.
