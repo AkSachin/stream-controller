@@ -16,8 +16,8 @@ android {
         // Keep TV discovery working until local network permission handling is in place.
         //noinspection OldTargetApi
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3"
+        versionCode = 7
+        versionName = "1.3.1"
     }
 
     compileOptions {

@@ -141,7 +141,12 @@ internal fun RemoteScreen(activity: ComponentActivity, tv: Tv, exit: () -> Unit)
                             TextButton(onClick = { pairAgain = true; attempt++ }) { Text("Pair again") }
                         }
                     }
-                    Phase.Ready -> Text("Connected", color = MaterialTheme.colorScheme.primary)
+                    Phase.Ready -> if (remote.legacyPairing) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Connected", color = MaterialTheme.colorScheme.primary)
+                            TextButton(onClick = { pairAgain = true; attempt++ }) { Text("Pair again") }
+                        }
+                    } else Text("Connected", color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.height(12.dp))
                 RemotePad(phase == Phase.Ready, remote.keyboardAvailable,

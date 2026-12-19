@@ -23,11 +23,14 @@ import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import java.util.Date
+import java.util.UUID
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509KeyManager
 import javax.net.ssl.X509TrustManager
 import javax.security.auth.x500.X500Principal
+
+private val identityLock = Any()
 
 // The remote service uses a separate, mutually authenticated channel from stream playback.
 internal class TvRemote(context: Context, private val tv: Tv) : Closeable {
@@ -41,21 +44,26 @@ internal class TvRemote(context: Context, private val tv: Tv) : Closeable {
     private val writeLock = Any()
 
     private val identityPreference = "identity:${tv.id}"
-    private val tlsAlias = "stream-controller-remote-tls-v2"
+    private val tlsAlias = "stream-controller-remote-tls-v3"
+    val legacyPairing get() = paired && pins.getString(identityPreference, null) != tlsAlias
 
-    private fun identity(pairing: Boolean): X509KeyManager {
+    private fun identity(pairing: Boolean): X509KeyManager = synchronized(identityLock) {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         // Preserve existing credentials until the user confirms a new pairing for this TV.
         val alias = if (pairing) tlsAlias else when (pins.getString(identityPreference, null)) {
             tlsAlias -> tlsAlias
+            "stream-controller-remote-tls-v2" -> "stream-controller-remote-tls-v2"
             "stream-controller-remote-tls" -> "stream-controller-remote-tls"
             else -> "stream-controller-remote"
         }
         if (!store.containsAlias(alias)) {
             if (!pairing) throw CertificateException("Missing remote identity")
+            // The TV can distinguish controllers by certificate name. Never use a hardware ID.
+            val suffix = UUID.randomUUID().toString().replace("-", "").take(12)
             val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
                 .setKeySize(2048)
-                .setCertificateSubject(X500Principal("CN=Stream Controller Android"))
+                .setCertificateSubject(X500Principal("CN=Stream Controller Android-$suffix"))
+                .setCertificateSerialNumber(BigInteger("1$suffix", 16))
                 .setCertificateNotAfter(Date(System.currentTimeMillis() + 315360000000L))
                 // Conscrypt hashes the TLS handshake before asking Android Keystore to sign it.
                 .setDigests(KeyProperties.DIGEST_NONE, "SHA-256", "SHA-384", "SHA-512")
@@ -72,7 +80,7 @@ internal class TvRemote(context: Context, private val tv: Tv) : Closeable {
         }
         local = store.getCertificate(alias) as X509Certificate
         val key = store.getKey(alias, null) as java.security.PrivateKey
-        return object : X509KeyManager {
+        object : X509KeyManager {
             override fun getClientAliases(type: String?, issuers: Array<out Principal>?) = arrayOf(alias)
             override fun chooseClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = alias
             override fun getServerAliases(type: String?, issuers: Array<out Principal>?) = null
@@ -120,7 +128,8 @@ internal class TvRemote(context: Context, private val tv: Tv) : Closeable {
 
     fun beginPair() {
         connect(true)
-        exchange(10, 11, text(1, "atvremote") + text(2, "Stream Controller"))
+        val clientName = local.subjectX500Principal.name.removePrefix("CN=")
+        exchange(10, 11, text(1, "atvremote") + text(2, clientName))
         val format = field(1, number(1, 3) + number(2, 6))
         exchange(20, 20, format + number(3, 1))
         exchange(30, 31, format + number(2, 1))

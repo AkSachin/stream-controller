@@ -340,7 +340,9 @@ namespace StreamDesktop {
             pad.IsEnabled = connected;
             pad.Opacity = connected ? 1 : .42;
             Get<StackPanel>("Pairing").Visibility = pairing ? Visibility.Visible : Visibility.Collapsed;
-            Get<StackPanel>("Reconnect").Visibility = retry ? Visibility.Visible : Visibility.Collapsed;
+            bool migrate = connected && remote != null && remote.LegacyPairing;
+            Btn("RetryRemote").Visibility = retry ? Visibility.Visible : Visibility.Collapsed;
+            Get<StackPanel>("Reconnect").Visibility = retry || migrate ? Visibility.Visible : Visibility.Collapsed;
         }
 
         async void OpenRemote(bool forcePair) {

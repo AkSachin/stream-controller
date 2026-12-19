@@ -15,6 +15,8 @@ namespace StreamDesktop {
     // Android TV Remote Service v2: length-prefixed protobuf messages over mutual TLS.
     internal sealed class TvRemote : IDisposable {
         readonly string host, pinFile;
+        string UniquePin { get { return pinFile + ".v2"; } }
+        public bool LegacyPairing { get { return !File.Exists(UniquePin) && File.Exists(pinFile); } }
         readonly object writes = new object();
         readonly CancellationTokenSource stop = new CancellationTokenSource();
         readonly BlockingCollection<byte[]> keys = new BlockingCollection<byte[]>(20);
@@ -23,23 +25,31 @@ namespace StreamDesktop {
         X509Certificate2 local, peer;
         volatile bool ready;
         static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreamController","Remote");
-        public bool Paired { get { return File.Exists(pinFile); } }
+        public bool Paired { get { return File.Exists(UniquePin) || File.Exists(pinFile); } }
         public TvRemote(Television tv) {
             host = tv.Address;
             using (var sha = SHA256.Create())
                 pinFile = Path.Combine(Folder, BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(tv.Id))) + ".pin");
         }
 
-        static X509Certificate2 Identity() {
+        static X509Certificate2 Identity(bool legacy) {
             Directory.CreateDirectory(Folder);
-            string file = Path.Combine(Folder,"identity.dat");
+            string file = Path.Combine(Folder,legacy ? "identity.dat" : "identity-v2.dat");
+            if (legacy && !File.Exists(file)) throw new AuthenticationException("Pair again.");
             if (!File.Exists(file)) {
                 using (var rsa = RSA.Create()) {
                     rsa.KeySize = 2048;
-                    var request = new CertificateRequest("CN=Stream Controller Windows", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                    var name = "Stream Controller Windows-" + Guid.NewGuid().ToString("N").Substring(0,12);
+                    var request = new CertificateRequest("CN=" + name, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
                     using (var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(10))) {
                         var encrypted = ProtectedData.Protect(cert.Export(X509ContentType.Pfx), null, DataProtectionScope.CurrentUser);
-                        File.WriteAllBytes(file, encrypted);
+                        // Only publish a complete identity, even if two instances pair at once.
+                        string pending = file + "." + Guid.NewGuid().ToString("N");
+                        try {
+                            File.WriteAllBytes(pending, encrypted);
+                            try { File.Move(pending, file); }
+                            catch (IOException) { if (!File.Exists(file)) throw; }
+                        } finally { File.Delete(pending); }
                     }
                 }
             }
@@ -48,7 +58,9 @@ namespace StreamDesktop {
         }
 
         void Connect(bool pair) {
-            var pin = pair ? null : File.ReadAllBytes(pinFile);
+            bool legacy = !pair && LegacyPairing;
+            if (local == null) local = Identity(legacy);
+            var pin = pair ? null : File.ReadAllBytes(legacy ? pinFile : UniquePin);
             client = new TcpClient();
             stop.Token.ThrowIfCancellationRequested();
             var connecting = client.ConnectAsync(host, pair ? 6467 : 6466);
@@ -131,9 +143,8 @@ namespace StreamDesktop {
             if (!result.ContainsKey(expected) || (int)result[2]!=200) throw new InvalidDataException("TV declined pairing.");
         }
         public void BeginPair() {
-            local=Identity();
             Connect(true);
-            Exchange(10,11,Text(1,"atvremote"),Text(2,"Stream Controller"));
+            Exchange(10,11,Text(1,"atvremote"),Text(2,local.GetNameInfo(X509NameType.SimpleName,false)));
             var format=Field(1,Int(1,3),Int(2,6));
             Exchange(20,20,format,Int(3,1));
             Exchange(30,31,format,Int(2,1));
@@ -151,12 +162,11 @@ namespace StreamDesktop {
                 Exchange(40,41,Field(1,proof));
             }
             stop.Token.ThrowIfCancellationRequested();
-            File.WriteAllBytes(pinFile,peer.RawData);
+            File.WriteAllBytes(UniquePin,peer.RawData);
             stream.Dispose(); client.Close(); peer.Dispose();
         }
 
         public void Listen(Action connected) {
-            if (local==null) local=Identity();
             Connect(false);
             int features=103; // ping, keys, power, volume
             while (!stop.IsCancellationRequested) {
