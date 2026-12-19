@@ -29,11 +29,11 @@
   <Style x:Key="Heading" TargetType="TextBlock"><Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
   <Style x:Key="Accent" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Background" Value="#2159CE"/><Setter Property="Foreground" Value="White"/></Style>
-  <Style x:Key="RemoteKey" TargetType="Button">
+  <Style x:Key="RemoteKey" TargetType="ButtonBase">
    <Setter Property="BorderThickness" Value="0"/><Setter Property="Width" Value="54"/><Setter Property="Height" Value="54"/>
    <Setter Property="Background" Value="#2B3342"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template">
-    <Setter.Value><ControlTemplate TargetType="Button">
+    <Setter.Value><ControlTemplate TargetType="ButtonBase">
      <Border Name="KeyFace" Background="{TemplateBinding Background}" CornerRadius="52" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
      </Border>
@@ -185,32 +185,88 @@
      <Button Name="RetryRemote">Retry</Button>
      <Button Name="NewRemote" Margin="8,0,0,0">Pair again</Button>
     </StackPanel>
-    <Border Background="#171C25" CornerRadius="38" Padding="20,22" Width="250">
+    <Border Background="#171C25" CornerRadius="38" Padding="20,12" Width="250">
      <StackPanel Name="RemoteKeys">
       <Grid>
        <Button Style="{StaticResource RemoteKey}" Tag="26" ToolTip="Power" AutomationProperties.Name="Power" Foreground="#FF8989" FontSize="22" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets">&#xE7E8;</Button>
+       <Button Name="SwitchPad" Style="{StaticResource RemoteKey}" Width="90" Foreground="#FFCB5C" Background="Transparent" FontSize="14">Touchpad</Button>
        <Button Style="{StaticResource RemoteKey}" Tag="164" ToolTip="Mute" AutomationProperties.Name="Mute" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" FontFamily="Segoe MDL2 Assets">&#xE74F;</Button>
       </Grid>
-      <Grid Margin="0,18" Height="210">
+      <Border Name="GestureArea" Visibility="Collapsed" Background="#2B3342" CornerRadius="26" Height="190" Margin="0,8" Cursor="Hand">
+       <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#F2F6FF" TextAlignment="Center">Drag to navigate<LineBreak/>Click to select</TextBlock>
+      </Border>
+      <Grid Name="DirectionPad" Margin="0,8" Height="190" Width="190">
        <Ellipse Fill="#2B3342"/>
-       <Button Style="{StaticResource RemoteKey}" Tag="19" ToolTip="Up" AutomationProperties.Name="Up" Foreground="#F2F6FF" FontSize="22" VerticalAlignment="Top" Background="Transparent">▲</Button>
-       <Button Style="{StaticResource RemoteKey}" Tag="21" ToolTip="Left" AutomationProperties.Name="Left" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left" Background="Transparent">◀</Button>
-       <Button Style="{StaticResource RemoteKey}" Tag="22" ToolTip="Right" AutomationProperties.Name="Right" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" Background="Transparent">▶</Button>
-       <Button Style="{StaticResource RemoteKey}" Tag="20" ToolTip="Down" AutomationProperties.Name="Down" Foreground="#F2F6FF" FontSize="22" VerticalAlignment="Bottom" Background="Transparent">▼</Button>
+       <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="19" ToolTip="Up" AutomationProperties.Name="Up" Foreground="#F2F6FF" FontSize="22" VerticalAlignment="Top" Background="Transparent">▲</RepeatButton>
+       <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="21" ToolTip="Left" AutomationProperties.Name="Left" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left" Background="Transparent">◀</RepeatButton>
+       <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="22" ToolTip="Right" AutomationProperties.Name="Right" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" Background="Transparent">▶</RepeatButton>
+       <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="20" ToolTip="Down" AutomationProperties.Name="Down" Foreground="#F2F6FF" FontSize="22" VerticalAlignment="Bottom" Background="Transparent">▼</RepeatButton>
        <Button Style="{StaticResource RemoteKey}" Name="RemoteOk" Tag="23" ToolTip="Select" AutomationProperties.Name="Select" Foreground="#F2F6FF" FontSize="22" Width="94" Height="94" BorderThickness="3" BorderBrush="#FFCB5C" Background="#171C25" FontWeight="SemiBold">OK</Button>
       </Grid>
-      <Grid Margin="0,0,0,18">
+      <Grid Margin="0,0,0,8">
        <Button Style="{StaticResource RemoteKey}" Tag="4" ToolTip="Back" AutomationProperties.Name="Back" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets">&#xE72B;</Button>
        <Button Style="{StaticResource RemoteKey}" Tag="3" ToolTip="Home" AutomationProperties.Name="Home" Foreground="#F2F6FF" FontSize="22" FontFamily="Segoe MDL2 Assets">&#xE80F;</Button>
        <Button Style="{StaticResource RemoteKey}" Tag="176" ToolTip="Settings" AutomationProperties.Name="Settings" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" FontFamily="Segoe MDL2 Assets">&#xE713;</Button>
       </Grid>
-      <Border CornerRadius="32" Background="#2B3342" Padding="3">
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="88" ToolTip="Previous" AutomationProperties.Name="Previous" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Left">|◀</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="85" ToolTip="Play or pause" AutomationProperties.Name="Play or pause" Foreground="#FFCB5C" FontSize="18" HorizontalAlignment="Center">▶Ⅱ</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="87" ToolTip="Next" AutomationProperties.Name="Next" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Right">▶|</Button>
+      </Grid>
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="89" ToolTip="Rewind" AutomationProperties.Name="Rewind" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Left">◀◀</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="86" ToolTip="Stop" AutomationProperties.Name="Stop" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Center">■</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="90" ToolTip="Fast forward" AutomationProperties.Name="Fast forward" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Right">▶▶</Button>
+      </Grid>
+      <Border CornerRadius="32" Background="#2B3342" Padding="3" Margin="0,0,0,8">
        <Grid>
-        <Button Style="{StaticResource RemoteKey}" Tag="25" ToolTip="Volume down" AutomationProperties.Name="Volume down" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left">−</Button>
+        <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="25" ToolTip="Volume down" AutomationProperties.Name="Volume down" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left">−</RepeatButton>
         <Button Style="{StaticResource RemoteKey}" Tag="219" ToolTip="Assistant" AutomationProperties.Name="Assistant" Foreground="#FFCB5C" FontSize="15" Width="68" FontWeight="SemiBold">Assist</Button>
-        <Button Style="{StaticResource RemoteKey}" Tag="24" ToolTip="Volume up" AutomationProperties.Name="Volume up" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right">+</Button>
+        <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="24" ToolTip="Volume up" AutomationProperties.Name="Volume up" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right">+</RepeatButton>
        </Grid>
       </Border>
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="175" ToolTip="Captions" AutomationProperties.Name="Captions" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Left">CC</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="82" ToolTip="Menu" AutomationProperties.Name="Menu" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Center">☰</Button>
+       <Button Style="{StaticResource RemoteKey}" Name="ShowKeyboard" ToolTip="Keyboard" AutomationProperties.Name="Keyboard" Foreground="#FFCB5C" FontSize="13" HorizontalAlignment="Right">Keys</Button>
+      </Grid>
+      <StackPanel Name="KeyboardPanel" Visibility="Collapsed" Margin="0,0,0,8">
+       <TextBlock Foreground="#BACCE4" TextWrapping="Wrap" FontSize="12" Name="TypingHint">Select a text field on the TV first.</TextBlock>
+       <TextBox Name="TvText" MaxLength="1024" AutomationProperties.Name="Text for TV" Margin="0,6"/>
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="67" ToolTip="Delete character" AutomationProperties.Name="Delete character" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Left">Del</Button>
+       <Button Style="{StaticResource RemoteKey}" Name="SendText" ToolTip="Send text" AutomationProperties.Name="Send text" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Center">Send</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="66" ToolTip="Enter" AutomationProperties.Name="Enter" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Right">Enter</Button>
+      </Grid>
+      </StackPanel>
+      <Button Name="MoreKeys" Height="32" Padding="2" Foreground="#FFCB5C" Background="#2B3342">More · 123, channels, input</Button>
+      <StackPanel Name="Extras" Visibility="Collapsed" Margin="0,8,0,0">
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="8" ToolTip="1" AutomationProperties.Name="1" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Left">1</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="9" ToolTip="2" AutomationProperties.Name="2" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Center">2</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="10" ToolTip="3" AutomationProperties.Name="3" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Right">3</Button>
+      </Grid>
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="11" ToolTip="4" AutomationProperties.Name="4" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Left">4</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="12" ToolTip="5" AutomationProperties.Name="5" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Center">5</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="13" ToolTip="6" AutomationProperties.Name="6" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Right">6</Button>
+      </Grid>
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="14" ToolTip="7" AutomationProperties.Name="7" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Left">7</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="15" ToolTip="8" AutomationProperties.Name="8" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Center">8</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="16" ToolTip="9" AutomationProperties.Name="9" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Right">9</Button>
+      </Grid>
+      <Grid Margin="0,0,0,8">
+       <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="167" ToolTip="Channel down" AutomationProperties.Name="Channel down" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Left">CH−</RepeatButton>
+       <Button Style="{StaticResource RemoteKey}" Tag="7" ToolTip="Zero" AutomationProperties.Name="Zero" Foreground="#F2F6FF" FontSize="18" HorizontalAlignment="Center">0</Button>
+       <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="166" ToolTip="Channel up" AutomationProperties.Name="Channel up" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Right">CH+</RepeatButton>
+      </Grid>
+      <Grid Margin="0,0,0,8">
+       <Button Style="{StaticResource RemoteKey}" Tag="84" ToolTip="Search" AutomationProperties.Name="Search" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Left">Search</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="222" ToolTip="Audio track" AutomationProperties.Name="Audio track" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Center">Audio</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="178" ToolTip="TV input" AutomationProperties.Name="TV input" Foreground="#F2F6FF" FontSize="13" HorizontalAlignment="Right">Input</Button>
+      </Grid>
+      </StackPanel>
      </StackPanel>
     </Border>
     <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,0">Use arrow keys, Enter and Backspace while the remote has focus.</TextBlock>

@@ -3,6 +3,11 @@ package com.example.streamphone
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -48,9 +53,10 @@ internal fun RemoteScreen(activity: ComponentActivity, tv: Tv, exit: () -> Unit)
     var pairAgain by remember { mutableStateOf(false) }
     key(tv.id, tv.host, attempt) {
         val remote = remember { TvRemote(activity, tv) }
-        val commands = remember { Channel<Int>(20) }
+        val commands = remember { Channel<() -> Unit>(20) }
         val answer = remember { CompletableDeferred<String>() }
         var code by remember { mutableStateOf("") }
+        var failure by remember { mutableStateOf("") }
         var phase by remember { mutableStateOf(Phase.Connecting) }
         DisposableEffect(remote) {
             onDispose {
@@ -71,7 +77,7 @@ internal fun RemoteScreen(activity: ComponentActivity, tv: Tv, exit: () -> Unit)
                 coroutineScope {
                     val writer = launch(Dispatchers.IO) {
                         try {
-                            for (keyCode in commands) remote.press(keyCode)
+                            for (command in commands) command()
                         } finally {
                             remote.close()
                         }
@@ -86,7 +92,22 @@ internal fun RemoteScreen(activity: ComponentActivity, tv: Tv, exit: () -> Unit)
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ensureActive()
+                val causes = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
+                android.util.Log.w("StreamRemote", "Remote failed at $phase: " +
+                    causes.joinToString(" / ") { it.javaClass.simpleName })
+                failure = when {
+                    causes.any { it is java.net.SocketTimeoutException } ->
+                        "TV remote timed out. Check the TV and Wi-Fi, then retry."
+                    causes.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } ->
+                        "TV remote service is unreachable. Check Wi-Fi and Android TV Remote Service."
+                    causes.any { it is java.security.GeneralSecurityException || it is javax.net.ssl.SSLHandshakeException } ->
+                        "Remote authentication failed. Select Pair again and enter the new TV code."
+                    e is IllegalArgumentException -> "Invalid TV code. Request a new code with Pair again."
+                    phase == Phase.Ready -> "TV closed the connection. Select Retry to reconnect."
+                    else -> "TV remote disconnected. Retry or select Pair again for a new code."
+                }
                 phase = Phase.Failed
             } finally {
                 remote.close()
@@ -114,7 +135,7 @@ internal fun RemoteScreen(activity: ComponentActivity, tv: Tv, exit: () -> Unit)
                         TextButton(onClick = { attempt++ }) { Text("New code") }
                     }
                     Phase.Failed -> {
-                        Text("Couldn’t connect. Wake the TV and check Android TV Remote Service and Wi-Fi.")
+                        Text(failure)
                         Row {
                             TextButton(onClick = { pairAgain = false; attempt++ }) { Text("Retry") }
                             TextButton(onClick = { pairAgain = true; attempt++ }) { Text("Pair again") }
@@ -123,22 +144,46 @@ internal fun RemoteScreen(activity: ComponentActivity, tv: Tv, exit: () -> Unit)
                     Phase.Ready -> Text("Connected", color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.height(12.dp))
-                RemotePad(phase == Phase.Ready) { commands.trySend(it) }
+                RemotePad(phase == Phase.Ready, remote.keyboardAvailable,
+                    type = { value -> commands.trySend { remote.typeText(value) }.isSuccess },
+                    send = { code -> commands.trySend { remote.press(code) } })
             }
         }
     }
 }
 
 @Composable
-private fun RemotePad(enabled: Boolean, send: (Int) -> Unit) {
+private fun RemotePad(enabled: Boolean, keyboard: Boolean, type: (String) -> Boolean, send: (Int) -> Unit) {
+    var panel by remember { mutableStateOf("") }
+    var touch by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) panel = "" }
     val body = Color(0xFF171C25)
     val key = Color(0xFF2B3342)
     val gold = Color(0xFFFFCB5C)
     @Composable
     fun control(label: String, glyph: String, code: Int, filled: Boolean = true, accent: Color = Color.White) {
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        var repeated by remember { mutableStateOf(false) }
+        LaunchedEffect(pressed, enabled) {
+            if (pressed && enabled && (code in 19..22 || code in 24..25 || code in 166..167)) {
+                repeated = false
+                delay(400)
+                while (isActive) {
+                    repeated = true
+                    send(code)
+                    delay(140)
+                }
+            }
+        }
         IconButton(
-            onClick = { send(code) }, enabled = enabled,
-            modifier = Modifier.size(54.dp).background(if (filled) key else Color.Transparent, CircleShape)
+            interactionSource = interaction,
+            onClick = {
+                if (code < 0) panel = label
+                else if (!repeated) send(code)
+                repeated = false
+            }, enabled = enabled,
+            modifier = Modifier.size(48.dp).background(if (filled) key else Color.Transparent, CircleShape)
                 .semantics { contentDescription = label }
         ) {
             val tint = accent.copy(alpha = if (enabled) 1f else .45f)
@@ -168,18 +213,42 @@ private fun RemotePad(enabled: Boolean, send: (Int) -> Unit) {
                         }
                     }
                 }
-            } else Text(glyph, fontSize = if (glyph.length > 2) 13.sp else 24.sp,
+            } else Text(glyph, fontSize = if (glyph.length > 2) 13.sp else if (code == 175) 18.sp else 24.sp,
                 fontWeight = FontWeight.Medium, color = tint)
         }
     }
     Column(Modifier.widthIn(max = 286.dp).fillMaxWidth().background(body, RoundedCornerShape(40.dp))
-        .padding(horizontal = 20.dp, vertical = 22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        .padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             control("Power", "", 26, accent = Color(0xFFFF8989))
+            TextButton(onClick = { touch = !touch }, enabled = enabled) {
+                Text(if (touch) "D-pad" else "Touchpad", color = gold)
+            }
             control("Mute", "", 164)
         }
-        Box(Modifier.size(218.dp).background(key, CircleShape).padding(5.dp)) {
+        if (touch) {
+            Box(Modifier.size(202.dp).background(key, RoundedCornerShape(28.dp))
+                .semantics { contentDescription = "Swipe to navigate, tap to select" }
+                .pointerInput(enabled) {
+                    if (enabled) detectTapGestures { send(23) }
+                }.pointerInput(enabled) {
+                    var distance = Offset.Zero
+                    if (enabled) detectDragGestures(onDragStart = { distance = Offset.Zero }) { change, delta ->
+                        change.consume()
+                        distance += delta
+                        if (distance.getDistance() >= 30.dp.toPx()) {
+                            val (x, y) = distance
+                            send(if (kotlin.math.abs(x) > kotlin.math.abs(y)) {
+                                if (x > 0) 22 else 21
+                            } else if (y > 0) 20 else 19)
+                            distance = Offset.Zero
+                        }
+                    }
+                }, contentAlignment = Alignment.Center) {
+                Text("Swipe to navigate\nTap to select", color = Color.White)
+            }
+        } else Box(Modifier.size(202.dp).background(key, CircleShape).padding(5.dp)) {
             @Composable fun arrow(place: Alignment, name: String, glyph: String, code: Int) {
                 Box(Modifier.align(place)) { control(name, glyph, code, false) }
             }
@@ -188,7 +257,7 @@ private fun RemotePad(enabled: Boolean, send: (Int) -> Unit) {
             arrow(Alignment.CenterEnd, "Right", "▶", 22)
             arrow(Alignment.BottomCenter, "Down", "▼", 20)
             Button(onClick = { send(23) }, enabled = enabled,
-                modifier = Modifier.align(Alignment.Center).size(98.dp).border(3.dp, gold, CircleShape),
+                modifier = Modifier.align(Alignment.Center).size(94.dp).border(3.dp, gold, CircleShape),
                 colors = ButtonDefaults.buttonColors(containerColor = body, contentColor = Color.White,
                     disabledContainerColor = body, disabledContentColor = Color.Gray),
                 contentPadding = PaddingValues(0.dp), shape = CircleShape) { Text("OK", fontSize = 20.sp) }
@@ -198,12 +267,68 @@ private fun RemotePad(enabled: Boolean, send: (Int) -> Unit) {
             control("Home", "", 3)
             control("Settings", "⚙", 176)
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            control("Previous", "⏮︎", 88)
+            control("Play or pause", "⏯︎", 85, accent = gold)
+            control("Next", "⏭︎", 87)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            control("Rewind", "⏪︎", 89)
+            control("Stop", "■", 86)
+            control("Fast forward", "⏩︎", 90)
+        }
         Row(Modifier.fillMaxWidth().background(key, CircleShape).padding(3.dp),
             horizontalArrangement = Arrangement.SpaceBetween) {
             control("Volume down", "−", 25, false)
             control("Assistant", "Assist", 219, false, gold)
             control("Volume up", "+", 24, false)
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            control("Captions", "CC", 175)
+            control("Menu", "☰", 82)
+            control("Keyboard", "⌨︎", -1, accent = gold)
+        }
+        TextButton(onClick = { panel = "More controls" }, enabled = enabled) {
+            Text("More  ·  123, channels, input", color = gold)
+        }
+    }
+    if (panel.isNotEmpty() && enabled) {
+        AlertDialog(onDismissRequest = { panel = "" }, title = { Text(panel) },
+            confirmButton = { TextButton(onClick = { panel = "" }) { Text("Done") } },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (panel == "Keyboard") {
+                        var value by remember { mutableStateOf("") }
+                        Text(if (keyboard) "Select a text field on the TV first." else "This TV does not offer remote text entry.")
+                        OutlinedTextField(value, { if (it.length <= 1024) value = it },
+                            singleLine = true, enabled = keyboard, label = { Text("Text for TV") })
+                        Button(enabled = keyboard && value.isNotEmpty(),
+                            onClick = { if (type(value)) value = "" }) { Text("Send text") }
+                        Row {
+                            TextButton(onClick = { send(67) }) { Text("Delete") }
+                            TextButton(onClick = { send(66) }) { Text("Enter") }
+                        }
+                    } else {
+                        for (row in 0..2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            for (n in 1..3) {
+                                val digit = row * 3 + n
+                                control(digit.toString(), digit.toString(), 7 + digit)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            control("Channel down", "CH−", 167)
+                            control("Zero", "0", 7)
+                            control("Channel up", "CH+", 166)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            control("Search", "Search", 84)
+                            control("Audio track", "Audio", 222)
+                            control("TV input", "Input", 178)
+                        }
+                    }
+                }
+            })
     }
 }
 

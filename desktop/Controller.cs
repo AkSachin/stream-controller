@@ -6,6 +6,7 @@ using System.Net;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -215,12 +216,78 @@ namespace StreamDesktop {
             };
             var pad = Get<StackPanel>("RemoteKeys");
             pad.AddHandler(Button.ClickEvent, new RoutedEventHandler((s,e) => {
-                var button = e.OriginalSource as Button;
-                if (button != null && remote != null) remote.Key(Int32.Parse((string)button.Tag));
+                var button = e.OriginalSource as ButtonBase;
+                int code;
+                if (button != null && remote != null && Int32.TryParse(button.Tag as string, out code))
+                    remote.Key(code);
             }));
+            var input = Get<TextBox>("TvText");
+            var keyboard = Get<StackPanel>("KeyboardPanel");
+            var extras = Get<StackPanel>("Extras");
+            Btn("MoreKeys").Click += (s,e) => {
+                bool show = !extras.IsVisible;
+                extras.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                Btn("MoreKeys").Content = show ? "Fewer controls" : "More · 123, channels, input";
+                if (show) extras.BringIntoView();
+            };
+            Btn("ShowKeyboard").Click += (s,e) => {
+                bool show = !keyboard.IsVisible;
+                keyboard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                if (show) { input.Focus(); keyboard.BringIntoView(); }
+                else input.Clear();
+            };
+            Btn("SendText").Click += (s,e) => {
+                if (input.Text.Length == 0 || remote == null) return;
+                if (remote.TypeText(input.Text)) {
+                    input.Clear();
+                    Label("TypingHint").Text = "Select a text field on the TV first.";
+                } else Label("TypingHint").Text = "Text entry unavailable. Check TV keyboard support.";
+                input.Focus();
+            };
+            var area = Get<Border>("GestureArea");
+            var arrows = Get<Grid>("DirectionPad");
+            Btn("SwitchPad").Click += (s,e) => {
+                bool touch = !area.IsVisible;
+                arrows.Visibility = touch ? Visibility.Collapsed : Visibility.Visible;
+                area.Visibility = touch ? Visibility.Visible : Visibility.Collapsed;
+                Btn("SwitchPad").Content = touch ? "D-pad" : "Touchpad";
+                if (!touch) Btn("RemoteOk").Focus();
+            };
+            Point origin = new Point();
+            bool moved = false;
+            area.MouseLeftButtonDown += (s,e) => {
+                origin = e.GetPosition(area);
+                moved = false;
+                area.CaptureMouse();
+                e.Handled = true;
+            };
+            area.MouseMove += (s,e) => {
+                if (!area.IsMouseCaptured || remote == null) return;
+                Point p = e.GetPosition(area);
+                var delta = p - origin;
+                if (delta.Length < 32) return;
+                remote.Key(Math.Abs(delta.X) > Math.Abs(delta.Y) ?
+                    (delta.X > 0 ? 22 : 21) : (delta.Y > 0 ? 20 : 19));
+                moved = true;
+                origin = p;
+            };
+            area.MouseLeftButtonUp += (s,e) => {
+                if (!area.IsMouseCaptured) return;
+                area.ReleaseMouseCapture();
+                if (!moved && remote != null) remote.Key(23);
+                e.Handled = true;
+            };
             pad.PreviewKeyDown += (s,e) => {
+                if (input.IsKeyboardFocusWithin) {
+                    if (e.Key == System.Windows.Input.Key.Enter) {
+                        e.Handled=true;
+                        if (!e.IsRepeat) Btn("SendText").RaiseEvent(new RoutedEventArgs(Button.ClickEvent,Btn("SendText")));
+                    }
+                    return;
+                }
                 int key;
                 switch(e.Key) {
+                    case System.Windows.Input.Key.Space: key=85; break;
                     case System.Windows.Input.Key.Up: key=19; break;
                     case System.Windows.Input.Key.Down: key=20; break;
                     case System.Windows.Input.Key.Left: key=21; break;
@@ -245,6 +312,9 @@ namespace StreamDesktop {
         }
 
         void ReleaseRemote() {
+            Get<TextBox>("TvText").Clear();
+            Get<StackPanel>("KeyboardPanel").Visibility = Visibility.Collapsed;
+            Get<Border>("GestureArea").ReleaseMouseCapture();
             var previous = remote;
             remote = null;
             if (codeInput != null) { codeInput.TrySetCanceled(); codeInput = null; }
@@ -307,7 +377,7 @@ namespace StreamDesktop {
                 await Task.Run(() => connection.Listen(() => window.Dispatcher.InvokeAsync(() => {
                     if (remote != connection) return;
                     RemoteState("Connected to " + tv.Name,true,false,false);
-                    Get<Button>("RemoteOk").Focus();
+                    Btn(Get<Border>("GestureArea").IsVisible ? "SwitchPad" : "RemoteOk").Focus();
                 })));
             } catch (Exception ex) {
                 if (remote != connection) return;

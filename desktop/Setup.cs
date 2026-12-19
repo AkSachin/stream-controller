@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Stream Controller Setup")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 class Setup {
     [STAThread]
@@ -15,7 +15,7 @@ class Setup {
         bool verify = args.Length == 1 && args[0] == "--verify";
         string folder = Path.Combine(Path.GetTempPath(), "StreamController-" + Guid.NewGuid().ToString("N"));
         try {
-            if (!verify && MessageBox.Show("Install Stream Controller 1.2 for your Windows account?\n\nClose any open Stream Controller windows first. Setup will add a Start menu shortcut.", title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return 1602;
+            if (!verify && MessageBox.Show("Install Stream Controller 1.3 for your Windows account?\n\nClose any open Stream Controller windows first. Setup will add a Start menu shortcut.", title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return 1602;
             Directory.CreateDirectory(folder);
             string file = Path.Combine(folder, "StreamController.msi");
             using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("StreamController.msi"))

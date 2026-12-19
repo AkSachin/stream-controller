@@ -74,7 +74,7 @@ namespace StreamDesktop {
         }
         static byte[] Number(int n) {
             var value = new List<byte>();
-            while (n >= 128) { value.Add((byte)(n | 128)); n >>= 7; }
+            while (n < 0 || n >= 128) { value.Add((byte)(n | 128)); n = (int)((uint)n >> 7); }
             value.Add((byte)n);
             return value.ToArray();
         }
@@ -158,23 +158,63 @@ namespace StreamDesktop {
         public void Listen(Action connected) {
             if (local==null) local=Identity();
             Connect(false);
-            int features=99; // ping, keys, power, volume
+            int features=103; // ping, keys, power, volume
             while (!stop.IsCancellationRequested) {
                 var msg=Parse(ReadBytes(stream));
                 if (msg.ContainsKey(1)) {
                     features &= (int)Parse((byte[])msg[1])[1];
+                    keyboardAvailable=(features & 4)!=0;
                     Send(Field(1,Int(1,features),Field(2,Int(3,1),Text(4,"1"),Text(5,"atvremote"),Text(6,"1.0.0"))));
                 } else if (msg.ContainsKey(2)) {
                     Send(Field(2,Int(1,features)));
                 } else if (msg.ContainsKey(8)) {
                     var ping=Parse((byte[])msg[8]);
                     Send(Field(9,Int(1,ping.ContainsKey(1)?(int)ping[1]:0)));
-                } else if (msg.ContainsKey(40) && !ready) {
+                } else if (msg.ContainsKey(20)) UpdateEditor(20,(byte[])msg[20]);
+                else if (msg.ContainsKey(21)) UpdateEditor(21,(byte[])msg[21]);
+                else if (msg.ContainsKey(22)) UpdateEditor(22,(byte[])msg[22]);
+                else if (msg.ContainsKey(40) && !ready) {
                     stream.ReadTimeout=60000;
                     ready=true;
                     Task.Run((Action)WriteKeys);
                     connected();
                 } else if (msg.ContainsKey(3)) throw new IOException("Remote command rejected.");
+            }
+        }
+        volatile bool keyboardAvailable;
+        int? editorId, fieldId;
+        int batchEditor, batchField;
+        readonly object editorLock = new object();
+
+        static int Counter(Dictionary<int,object> data,int key) {
+            object value;
+            return data.TryGetValue(key,out value) && value is int ? (int)value : 0;
+        }
+        static int NestedCounter(Dictionary<int,object> data,int key) {
+            object value;
+            return data.TryGetValue(key,out value) && value is byte[] ? Counter(Parse((byte[])value),1) : 0;
+        }
+        void UpdateEditor(int tag,byte[] bytes) {
+            var data=Parse(bytes);
+            lock(editorLock) {
+                if(tag==20) {
+                    batchEditor=batchField=0;
+                    editorId=NestedCounter(data,1);
+                    fieldId=NestedCounter(data,2);
+                    if(editorId==0) editorId=null;
+                    if(fieldId==0) fieldId=null;
+                } else if(tag==21) {
+                    batchEditor=Counter(data,1);
+                    batchField=Counter(data,2);
+                } else if(data.ContainsKey(2)) fieldId=NestedCounter(data,2);
+            }
+        }
+        public bool TypeText(string value) {
+            if(!ready || !keyboardAvailable || stop.IsCancellationRequested || String.IsNullOrEmpty(value)) return false;
+            var selection=Field(2,Int(1,value.Length),Int(2,value.Length),Text(3,value));
+            lock(editorLock) {
+                return keys.TryAdd(Field(21,Int(1,editorId ?? batchEditor),Int(2,fieldId ?? batchField),
+                    Field(3,Int(1,1),selection)));
             }
         }
         void WriteKeys() {
