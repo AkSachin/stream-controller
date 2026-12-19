@@ -29,9 +29,25 @@
   <Style x:Key="Heading" TargetType="TextBlock"><Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
   <Style x:Key="Accent" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Background" Value="#2159CE"/><Setter Property="Foreground" Value="White"/></Style>
+  <Style x:Key="RemoteKey" TargetType="Button">
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Width" Value="54"/><Setter Property="Height" Value="54"/>
+   <Setter Property="Background" Value="#2B3342"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="Button">
+     <Border Name="KeyFace" Background="{TemplateBinding Background}" CornerRadius="52" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="KeyFace" Property="Background" Value="#43526A"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="KeyFace" Property="BorderBrush" Value="#FFCB5C"/><Setter TargetName="KeyFace" Property="BorderThickness" Value="2"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="KeyFace" Property="Background" Value="#566D90"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
  </Window.Resources>
  <Grid Background="{DynamicResource Page}">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="254"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="254"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <Grid Background="#11213B">
    <DockPanel Margin="18,24,18,20">
     <StackPanel DockPanel.Dock="Top">
@@ -61,13 +77,52 @@
                Cursor="Hand" AutomationProperties.Name="Dark mode" Foreground="{DynamicResource Ink}">
       <CheckBox.Template>
        <ControlTemplate TargetType="CheckBox">
-        <ContentPresenter VerticalAlignment="Center" Cursor="Hand"/>
+        <Border Width="52" Height="32" CornerRadius="16" Background="{DynamicResource ButtonFill}" BorderBrush="{DynamicResource Outline}" BorderThickness="2" Name="Track">
+         <Ellipse Name="Thumb" Fill="{DynamicResource Muted}" Width="16" Height="16" Margin="6,0" HorizontalAlignment="Left"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Track" Property="Background" Value="{DynamicResource IconInk}"/>
+          <Setter TargetName="Track" Property="BorderThickness" Value="0"/>
+          <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource Page}"/>
+          <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+          <Setter TargetName="Thumb" Property="Margin" Value="4,0"/>
+          <Setter TargetName="Thumb" Property="Width" Value="24"/>
+          <Setter TargetName="Thumb" Property="Height" Value="24"/>
+         </Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </CheckBox.Template>
+     </CheckBox>
+     <CheckBox Name="ToggleRemote" DockPanel.Dock="Right" Margin="8,0,0,0" IsEnabled="False" Cursor="Hand" ToolTip="TV remote" AutomationProperties.Name="TV remote">
+      <CheckBox.Template>
+       <ControlTemplate TargetType="CheckBox">
+        <Border Name="Ring" Width="42" Height="42" CornerRadius="21" Background="Transparent" BorderBrush="{DynamicResource IconInk}" BorderThickness="1.5">
+         <StackPanel VerticalAlignment="Center">
+          <Border Width="14" Height="24" CornerRadius="6" BorderBrush="{TemplateBinding Foreground}" BorderThickness="1.7">
+           <StackPanel VerticalAlignment="Center">
+            <Ellipse Width="7" Height="7" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.5"/>
+            <Path Margin="0,3,0,0" HorizontalAlignment="Center" Stroke="{TemplateBinding Foreground}" StrokeThickness="2" Data="M0,1 H2 M5,1 H7 M0,5 H2 M5,5 H7"/>
+           </StackPanel>
+          </Border>
+         </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsChecked" Value="False"><Setter Property="Foreground" Value="{DynamicResource IconInk}"/></Trigger>
+         <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Ring" Property="Background" Value="{DynamicResource IconInk}"/>
+          <Setter Property="Foreground" Value="{DynamicResource Page}"/>
+         </Trigger>
+         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Ring" Property="Opacity" Value="0.4"/></Trigger>
+        </ControlTemplate.Triggers>
        </ControlTemplate>
       </CheckBox.Template>
      </CheckBox>
      <TextBlock Name="Selected" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">Select a TV</TextBlock>
     </DockPanel>
-    <TextBlock Name="Status" Foreground="{DynamicResource Muted}" Margin="0,4,0,18" TextWrapping="Wrap">Choose a receiver from the sidebar.</TextBlock>
+    <DockPanel Margin="0,6,0,14">
+     <TextBlock Name="Status" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap">Choose a receiver from the sidebar.</TextBlock>
+    </DockPanel>
     <Border Style="{StaticResource Card}">
      <StackPanel>
       <TextBlock Style="{StaticResource Heading}" Text="Video URL"/>
@@ -111,6 +166,54 @@
       <StackPanel Name="History"/>
      </StackPanel>
     </Border>
+   </StackPanel>
+  </ScrollViewer>
+  <ScrollViewer Grid.Column="2" Name="RemotePanel" Visibility="Collapsed" Width="288" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Margin="0,24,18,18">
+    <DockPanel>
+     <Button Name="CloseRemote" DockPanel.Dock="Right" ToolTip="Close remote" Padding="10,5">✕</Button>
+     <TextBlock Style="{StaticResource Heading}" VerticalAlignment="Center">TV remote</TextBlock>
+    </DockPanel>
+    <TextBlock Name="RemoteStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,8,0,12"/>
+    <StackPanel Name="Pairing" Visibility="Collapsed" Margin="0,0,0,12">
+     <DockPanel>
+      <Button Name="ConfirmRemote" DockPanel.Dock="Right" Margin="6,0,0,0">Pair</Button>
+      <TextBox Name="RemoteCode" CharacterCasing="Upper" MaxLength="6" AutomationProperties.Name="TV pairing code"/>
+     </DockPanel>
+    </StackPanel>
+    <StackPanel Name="Reconnect" Visibility="Collapsed" Orientation="Horizontal" Margin="0,0,0,10">
+     <Button Name="RetryRemote">Retry</Button>
+     <Button Name="NewRemote" Margin="8,0,0,0">Pair again</Button>
+    </StackPanel>
+    <Border Background="#171C25" CornerRadius="38" Padding="20,22" Width="250">
+     <StackPanel Name="RemoteKeys">
+      <Grid>
+       <Button Style="{StaticResource RemoteKey}" Tag="26" ToolTip="Power" AutomationProperties.Name="Power" Foreground="#FF8989" FontSize="22" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets">&#xE7E8;</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="164" ToolTip="Mute" AutomationProperties.Name="Mute" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" FontFamily="Segoe MDL2 Assets">&#xE74F;</Button>
+      </Grid>
+      <Grid Margin="0,18" Height="210">
+       <Ellipse Fill="#2B3342"/>
+       <Button Style="{StaticResource RemoteKey}" Tag="19" ToolTip="Up" AutomationProperties.Name="Up" Foreground="#F2F6FF" FontSize="22" VerticalAlignment="Top" Background="Transparent">▲</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="21" ToolTip="Left" AutomationProperties.Name="Left" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left" Background="Transparent">◀</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="22" ToolTip="Right" AutomationProperties.Name="Right" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" Background="Transparent">▶</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="20" ToolTip="Down" AutomationProperties.Name="Down" Foreground="#F2F6FF" FontSize="22" VerticalAlignment="Bottom" Background="Transparent">▼</Button>
+       <Button Style="{StaticResource RemoteKey}" Name="RemoteOk" Tag="23" ToolTip="Select" AutomationProperties.Name="Select" Foreground="#F2F6FF" FontSize="22" Width="94" Height="94" BorderThickness="3" BorderBrush="#FFCB5C" Background="#171C25" FontWeight="SemiBold">OK</Button>
+      </Grid>
+      <Grid Margin="0,0,0,18">
+       <Button Style="{StaticResource RemoteKey}" Tag="4" ToolTip="Back" AutomationProperties.Name="Back" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets">&#xE72B;</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="3" ToolTip="Home" AutomationProperties.Name="Home" Foreground="#F2F6FF" FontSize="22" FontFamily="Segoe MDL2 Assets">&#xE80F;</Button>
+       <Button Style="{StaticResource RemoteKey}" Tag="176" ToolTip="Settings" AutomationProperties.Name="Settings" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" FontFamily="Segoe MDL2 Assets">&#xE713;</Button>
+      </Grid>
+      <Border CornerRadius="32" Background="#2B3342" Padding="3">
+       <Grid>
+        <Button Style="{StaticResource RemoteKey}" Tag="25" ToolTip="Volume down" AutomationProperties.Name="Volume down" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Left">−</Button>
+        <Button Style="{StaticResource RemoteKey}" Tag="219" ToolTip="Assistant" AutomationProperties.Name="Assistant" Foreground="#FFCB5C" FontSize="15" Width="68" FontWeight="SemiBold">Assist</Button>
+        <Button Style="{StaticResource RemoteKey}" Tag="24" ToolTip="Volume up" AutomationProperties.Name="Volume up" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right">+</Button>
+       </Grid>
+      </Border>
+     </StackPanel>
+    </Border>
+    <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,0">Use arrow keys, Enter and Backspace while the remote has focus.</TextBlock>
    </StackPanel>
   </ScrollViewer>
  </Grid>

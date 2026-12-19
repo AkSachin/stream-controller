@@ -18,7 +18,6 @@ namespace StreamDesktop {
         Television selected;
         bool checking;
         bool dark;
-        readonly SkySwitch sky = new SkySwitch();
         static readonly string ThemePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreamController", "light-mode");
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
@@ -46,7 +45,6 @@ namespace StreamDesktop {
             colors["IconInk"] = Color(dark ? "#91C4FF" : "#2159CE");
             colors["Danger"] = Color(dark ? "#FF9AAE" : "#B1324F");
             Get<CheckBox>("ThemeSwitch").IsChecked = dark;
-            sky.SetNight(dark, window.IsLoaded);
             Get<CheckBox>("ThemeSwitch").ToolTip = dark ? "Switch to light mode" : "Switch to dark mode";
             TitleBar();
             History();
@@ -89,7 +87,7 @@ namespace StreamDesktop {
                     System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
                     System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
             tvs = test ? new List<Television>() : Store.Load();
-            Get<CheckBox>("ThemeSwitch").Content = sky;
+            InitRemote();
             ApplyTheme(test || !File.Exists(ThemePath));
             window.SourceInitialized += (s,e) => TitleBar();
             RoutedEventHandler switchTheme = (s,e) => {
@@ -198,8 +196,134 @@ namespace StreamDesktop {
             if (tv == selected) Details();
         }
 
+        double originalWidth, originalLeft;
+        TvRemote remote;
+        TaskCompletionSource<string> codeInput;
+        bool RemoteVisible { get { return Get<ScrollViewer>("RemotePanel").Visibility == Visibility.Visible; } }
+
+        void InitRemote() {
+            Get<CheckBox>("ToggleRemote").Click += (s,e) => {
+                if (RemoteVisible) HideRemote();
+                else OpenRemote(false);
+            };
+            Btn("CloseRemote").Click += (s,e) => HideRemote();
+            Btn("RetryRemote").Click += (s,e) => OpenRemote(false);
+            Btn("NewRemote").Click += (s,e) => OpenRemote(true);
+            Btn("ConfirmRemote").Click += (s,e) => SubmitCode();
+            Get<TextBox>("RemoteCode").KeyDown += (s,e) => {
+                if (e.Key == System.Windows.Input.Key.Enter) { e.Handled=true; SubmitCode(); }
+            };
+            var pad = Get<StackPanel>("RemoteKeys");
+            pad.AddHandler(Button.ClickEvent, new RoutedEventHandler((s,e) => {
+                var button = e.OriginalSource as Button;
+                if (button != null && remote != null) remote.Key(Int32.Parse((string)button.Tag));
+            }));
+            pad.PreviewKeyDown += (s,e) => {
+                int key;
+                switch(e.Key) {
+                    case System.Windows.Input.Key.Up: key=19; break;
+                    case System.Windows.Input.Key.Down: key=20; break;
+                    case System.Windows.Input.Key.Left: key=21; break;
+                    case System.Windows.Input.Key.Right: key=22; break;
+                    case System.Windows.Input.Key.Enter: key=23; break;
+                    case System.Windows.Input.Key.Back: key=4; break;
+                    default: return;
+                }
+                e.Handled=true;
+                if (remote != null && (!e.IsRepeat || key >= 19 && key <= 22)) remote.Key(key);
+            };
+            window.Closed += (s,e) => ReleaseRemote();
+        }
+
+        void SubmitCode() {
+            string code = Get<TextBox>("RemoteCode").Text.Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^[0-9A-Fa-f]{6}$")) {
+                Label("RemoteStatus").Text = "Enter the six characters on the TV.";
+                return;
+            }
+            if (codeInput != null) codeInput.TrySetResult(code);
+        }
+
+        void ReleaseRemote() {
+            var previous = remote;
+            remote = null;
+            if (codeInput != null) { codeInput.TrySetCanceled(); codeInput = null; }
+            if (previous != null) previous.Dispose();
+            Get<TextBox>("RemoteCode").Clear();
+        }
+
+        void HideRemote() {
+            ReleaseRemote();
+            Get<ScrollViewer>("RemotePanel").Visibility = Visibility.Collapsed;
+            Get<CheckBox>("ToggleRemote").IsChecked = false;
+            window.MinWidth = 810;
+            if (originalWidth > 0 && window.WindowState == WindowState.Normal) {
+                window.Width = originalWidth;
+                window.Left = originalLeft;
+            }
+            originalWidth = 0;
+        }
+
+        void RemoteState(string status, bool connected, bool pairing, bool retry) {
+            Label("RemoteStatus").Text = status;
+            var pad = Get<StackPanel>("RemoteKeys");
+            pad.IsEnabled = connected;
+            pad.Opacity = connected ? 1 : .42;
+            Get<StackPanel>("Pairing").Visibility = pairing ? Visibility.Visible : Visibility.Collapsed;
+            Get<StackPanel>("Reconnect").Visibility = retry ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        async void OpenRemote(bool forcePair) {
+            if (selected == null) return;
+            ReleaseRemote();
+            if (!RemoteVisible && window.WindowState == WindowState.Normal) {
+                originalWidth = window.Width;
+                originalLeft = window.Left;
+                var area = SystemParameters.WorkArea;
+                window.MinWidth = Math.Min(1098,area.Width);
+                window.Width = Math.Max(originalWidth,Math.Min(1320,area.Width));
+                if (originalLeft >= area.Left && originalLeft < area.Right)
+                    window.Left = Math.Max(area.Left,Math.Min(originalLeft,area.Right-window.Width));
+            }
+            Get<ScrollViewer>("RemotePanel").Visibility = Visibility.Visible;
+            Get<CheckBox>("ToggleRemote").IsChecked = true;
+            var tv = selected;
+            var connection = remote = new TvRemote(tv);
+            RemoteState("Connecting to " + tv.Name + "…", false,false,false);
+            try {
+                if (forcePair || !connection.Paired) {
+                    await Task.Run((Action)connection.BeginPair);
+                    if (remote != connection) return;
+                    codeInput = new TaskCompletionSource<string>();
+                    RemoteState("Enter the six characters shown on " + tv.Name + ".",false,true,false);
+                    Get<TextBox>("RemoteCode").Focus();
+                    string code = await codeInput.Task;
+                    if (remote != connection) return;
+                    Get<TextBox>("RemoteCode").Clear();
+                    RemoteState("Pairing…",false,false,false);
+                    await Task.Run(() => connection.Confirm(code));
+                    if (remote != connection) return;
+                }
+                await Task.Run(() => connection.Listen(() => window.Dispatcher.InvokeAsync(() => {
+                    if (remote != connection) return;
+                    RemoteState("Connected to " + tv.Name,true,false,false);
+                    Get<Button>("RemoteOk").Focus();
+                })));
+            } catch (Exception ex) {
+                if (remote != connection) return;
+                RemoteState(ex is ArgumentException ? "Invalid code. Pair again." :
+                    "Remote disconnected. Wake the TV, check Wi-Fi or pair again.",false,false,true);
+            } finally {
+                if (remote == connection) ReleaseRemote();
+            }
+        }
+
         void Select(Television tv) {
+            bool reconnect = RemoteVisible && tv != selected;
+            if (reconnect) ReleaseRemote();
             selected = tv;
+            Get<CheckBox>("ToggleRemote").IsEnabled = tv != null;
+            if (reconnect) OpenRemote(false);
             Link.Text = tv == null ? "" : tv.Draft;
             Get<ScrollViewer>("Scroll").ScrollToHome();
             Devices(); Details(); History();
@@ -309,6 +433,9 @@ namespace StreamDesktop {
             if (Link.Text != "" || tvs[1].History.Count != 0 || !Label("Status").Text.Contains("Studio")) return 3;
             Select(tvs[0]);
             if (Link.Text != tvs[0].History.Single() || !Label("Status").Text.Contains("Coastline")) return 4;
+            Get<ScrollViewer>("RemotePanel").Visibility = Visibility.Visible;
+            Get<CheckBox>("ToggleRemote").IsChecked = true;
+            RemoteState("Connected to Living room",true,false,false);
             Render(path);
             Get<CheckBox>("ThemeSwitch").IsChecked = !dark;
             if (dark || selected != tvs[0] || Link.Text != tvs[0].History.Single()) return 5;
@@ -319,8 +446,8 @@ namespace StreamDesktop {
 
         void Render(string path) {
             var root = (FrameworkElement)window.Content;
-            root.Measure(new Size(1000,740)); root.Arrange(new Rect(0,0,1000,740)); root.UpdateLayout();
-            var frame = new System.Windows.Media.Imaging.RenderTargetBitmap(1000,740,96,96,PixelFormats.Pbgra32);
+            root.Measure(new Size(1330,780)); root.Arrange(new Rect(0,0,1330,780)); root.UpdateLayout();
+            var frame = new System.Windows.Media.Imaging.RenderTargetBitmap(1330,780,96,96,PixelFormats.Pbgra32);
             frame.Render(root);
             var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
             png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(frame));

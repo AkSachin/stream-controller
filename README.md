@@ -1,4 +1,10 @@
-# Stream Controller
+<p align="center">
+  <img src="tv/src/main/res/drawable-xxxhdpi/stream_banner.png" width="520" alt="Stream Controller">
+</p>
+
+# <img src="desktop/StreamLogo.png" width="36" alt=""> Stream Controller
+
+[**Download v1.2**](https://github.com/AkSachin/stream-controller/releases/tag/v1.2) · [Installation](#what-to-install) · [TV remote](#use-the-tv-remote) · [Troubleshooting](#troubleshooting)
 
 Control VLC on an Android TV or Google TV from an Android phone or a Windows PC. The TV streams the video directly from the link. The controller sends the link, optional subtitles, and playback commands over your local network.
 
@@ -6,7 +12,11 @@ Control VLC on an Android TV or Google TV from an Android phone or a Windows PC.
 
 | Android phone | Windows PC |
 | :---: | :---: |
-| [<img src="docs/screenshots/android.png" alt="Android remote searching for a TV, with video URL, playback and subtitle controls" width="270">](docs/screenshots/android.png) | [<img src="docs/screenshots/windows.png" alt="Windows remote with Fire TV selected, playback controls and recent history" width="600">](docs/screenshots/windows.png) |
+| [<img src="docs/screenshots/android.png" alt="Android controller with video, subtitles and playback controls" width="240">](docs/screenshots/android.png) | [<img src="docs/screenshots/windows.png" alt="Windows controller with the TV remote open beside the video controls" width="650">](docs/screenshots/windows.png) |
+
+[View Windows in light mode](docs/screenshots/windows.light.png) · [View the TV receiver](docs/screenshots/tv.png)
+
+The Android screenshots come from an emulator. The Windows preview uses sample TVs and playback history.
 
 ## What to install
 
@@ -14,9 +24,9 @@ Open **[Releases](../../releases/latest)** and expand **Assets**. Download the f
 
 | Device | Install | Purpose |
 | --- | --- | --- |
-| Android TV or Google TV | **[VLC for Android](https://play.google.com/store/apps/details?id=org.videolan.vlc)** and `StreamController-tv-1.1.apk` | Both are required. The receiver accepts commands and VLC plays the video. |
-| Android phone | `StreamController-phone-1.1.apk` | Phone remote |
-| Windows 10 or 11 PC | `StreamController-Windows-Setup-1.1.exe` | Installs the desktop remote and Start menu shortcut |
+| Android TV or Google TV | **[VLC for Android](https://play.google.com/store/apps/details?id=org.videolan.vlc)** and [StreamController-tv-1.2.apk](https://github.com/AkSachin/stream-controller/releases/download/v1.2/StreamController-tv-1.2.apk) | Both are required. The receiver accepts commands and VLC plays the video. |
+| Android phone | [StreamController-phone-1.2.apk](https://github.com/AkSachin/stream-controller/releases/download/v1.2/StreamController-phone-1.2.apk) | Phone remote |
+| Windows 10 or 11 PC | [StreamController-Windows-Setup-1.2.exe](https://github.com/AkSachin/stream-controller/releases/download/v1.2/StreamController-Windows-Setup-1.2.exe) | Installs the desktop remote and Start menu shortcut |
 
 Use either remote or both. The Android apps require Android 8.0 or later. You do not need VLC on the phone or PC, a USB cable, ADB, or Android Studio to use the apps.
 
@@ -42,6 +52,16 @@ Close any previous copy of Stream Controller, run the **Setup EXE**, and open **
 
 Alternatively, use the **portable EXE** without installing, or use the **MSI** instead of Setup. Choose only one Windows package. The app requires .NET Framework 4.8.
 
+## Use the TV remote
+
+Select a TV and tap the round remote icon beside the theme switch. On Android it opens a dedicated screen. On Windows the remote opens beside the player. The filled icon indicates that the remote is open. Tap it again to close it.
+
+On first use, enter the six-character code shown on your TV. Pair each phone or PC separately. The remote uses Android TV Remote Service. Regular streaming works without this pairing step.
+
+- Use the directional pad and **OK** to navigate. **Back**, **Home** and **Settings** work outside VLC too.
+- On Windows, use the arrow keys, Enter and Backspace while the remote has focus.
+- Power, volume, mute and **Assist** depend on TV support. A sleeping TV may disconnect from Wi-Fi. Assist invokes the TV assistant and does not send microphone audio from your controller.
+
 ## Play a video
 
 1. Connect the TV and remote to the same local network. Select the TV.
@@ -50,7 +70,7 @@ Alternatively, use the **portable EXE** without installing, or use the **MSI** i
 4. For subtitles, select a UTF-8 SRT file up to 2 MB before playing, or choose **Add SRT to current stream**. VLC reopens the stream and attempts to resume. Live and non-seekable streams may restart.
 5. **Play again** requests VLC's saved position when available. History stores up to 100 links per TV on each controller independently. Use **Remove** for one link or **Clear history** for the selected TV. Subtitle files are not stored in history.
 
-Both controllers default to dark mode. Use the sun and moon switch to change themes.
+Both controllers default to dark mode. Use the switch in the header to change themes.
 
 ## Troubleshooting
 
@@ -74,7 +94,7 @@ Install Android SDK 35 and use the bundled Gradle wrapper. The project specifies
 
 On macOS or Linux, run `./gradlew :phone:assembleDebug :tv:assembleDebug`. APKs are written to `phone/build/outputs/apk/debug/` and `tv/build/outputs/apk/debug/`.
 
-For distribution, use **Build → Generate Signed App Bundle or APK → APK** in Android Studio and sign each module with your own private key. Keep signing keys outside the repository. The v1.1 release uses the original development certificate for compatibility with existing installations.
+For distribution, use **Build → Generate Signed App Bundle or APK → APK** in Android Studio and sign each module with your own private key. Keep signing keys outside the repository. The v1.2 release uses the original development certificate for compatibility with existing installations.
 
 ### Windows desktop
 
@@ -84,4 +104,4 @@ On 64-bit Windows with .NET Framework 4.8 and Windows PowerShell, run from the p
 .\desktop\build.cmd
 ```
 
-Run `desktop\StreamController.exe`. To build the per-user installer, run `.\desktop\Package.ps1` in Windows PowerShell. The script uses Windows Installer and MakeCab and writes the Windows packages to `Releases/1.1/`.
+Run `desktop\StreamController.exe`. To build the per-user installer, run `.\desktop\Package.ps1` in Windows PowerShell. The script uses Windows Installer and MakeCab and writes the Windows packages to `Releases/1.2/`.

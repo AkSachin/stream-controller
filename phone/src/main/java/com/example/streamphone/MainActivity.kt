@@ -16,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -305,6 +307,12 @@ private class TvSession(val id: String, private val prefs: android.content.Share
   }
  }
  MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
+  var remoteTarget by remember { mutableStateOf<Tv?>(null) }
+  val target = remoteTarget
+  if (target != null) {
+   RemoteScreen(ctx as ComponentActivity, selected?.takeIf { it.id == target.id } ?: target) { remoteTarget = null }
+   return@MaterialTheme
+  }
   if (confirmClear) {
    AlertDialog(
     onDismissRequest = { confirmClear = false },
@@ -330,10 +338,15 @@ private class TvSession(val id: String, private val prefs: android.content.Share
     },
     title = { Text("Stream Controller", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     actions = {
-     SkySwitch(darkTheme) { enabled ->
-      darkTheme = enabled
-      prefs.edit { putBoolean("darkTheme", enabled) }
-     }
+     Switch(
+      checked = darkTheme,
+      onCheckedChange = { enabled ->
+       darkTheme = enabled
+       prefs.edit { putBoolean("darkTheme", enabled) }
+      },
+      modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Dark mode" }
+     )
+     if (selected != null) RemoteToggle(false) { remoteTarget = selected }
     }
    )
   }) { pad ->
@@ -369,6 +382,7 @@ private class TvSession(val id: String, private val prefs: android.content.Share
    if (selectedId.isNotEmpty() && selected == null) {
     item { Text("Selected TV unavailable. Choose another TV or tap Find TV.") }
    }
+
 
    item { OutlinedTextField(url,{url=it},label={Text("Video URL")},modifier=Modifier.fillMaxWidth(),minLines=2)
     OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text(srtName)} }
