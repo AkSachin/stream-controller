@@ -36,10 +36,68 @@ import androidx.compose.ui.text.style.TextOverflow
 import java.net.HttpURLConnection
 import java.net.URL
 
+internal data class Playback(
+    val caption: String,
+    val media: String = "",
+    val position: Long = 0,
+    val duration: Long = 0,
+    val seekable: Boolean = false,
+    val needsAccess: Boolean = false
+)
+
+private fun playTime(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0) / 1000
+    val hours = seconds / 3600
+    val minutes = (seconds / 60 % 60).toString().padStart(2, '0')
+    return (if (hours > 0) "$hours:" else "") + minutes + ":" + (seconds % 60).toString().padStart(2, '0')
+}
+
+@Composable
+private fun PlaybackTimeline(p: Playback, enabled: Boolean, seek: (Long) -> Unit) {
+    var drag by remember(p.media) { mutableStateOf<Float?>(null) }
+    val position = drag?.let { (it * p.duration).toLong() } ?: p.position
+    val fraction = (position.toFloat() / p.duration).coerceIn(0f, 1f)
+    Column(Modifier.fillMaxWidth()) {
+        Slider(
+            value = drag ?: fraction,
+            onValueChange = { drag = it },
+            onValueChangeFinished = {
+                drag?.let { seek((it * p.duration).toLong().coerceIn(0, p.duration)) }
+                drag = null
+            },
+            enabled = enabled && p.seekable,
+            modifier = Modifier.semantics { contentDescription = "VLC playback position" }
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(playTime(position), style = MaterialTheme.typography.bodySmall)
+            if (!p.seekable) Text("Seeking unavailable", style = MaterialTheme.typography.bodySmall)
+            Text("−" + playTime(p.duration - position), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 data class Tv(val id: String, val name: String, val host: String, val port: Int, val service: String) {
     val base get() = "http://${if (':' in host) "[$host]" else host}:$port"
 
-    fun status(): String {
+    fun seek(media: String, position: Long) {
+        val conn = URL("$base/seek").openConnection() as HttpURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 4000
+            conn.readTimeout = 6000
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val data = JSONObject().put("id", id).put("media", media).put("positionMs", position)
+            conn.outputStream.use { it.write(data.toString().toByteArray()) }
+            val response = conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            check(response.optBoolean("ok")) { response.optString("error", "Seek failed") }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun status(): Playback {
         val connection = URL("$base/status").openConnection() as HttpURLConnection
         return try {
             connection.connectTimeout = 3000
@@ -48,12 +106,16 @@ data class Tv(val id: String, val name: String, val host: String, val port: Int,
             val data = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
             check(data.getString("id") == id)
             val title = data.optString("title")
-            when (data.getString("state")) {
+            val caption = when (data.getString("state")) {
+                "buffering" -> "Buffering · $title"
                 "playing" -> "Now playing · $title"
                 "paused" -> "Paused · $title"
                 "inactive" -> "Last stream · $title"
                 else -> "No stream started by this receiver"
             }
+            Playback(caption, data.optString("media"), data.optLong("positionMs"),
+                data.optLong("durationMs"), data.optBoolean("seekable"),
+                data.has("progressAccess") && !data.optBoolean("progressAccess"))
         } finally {
             connection.disconnect()
         }
@@ -160,7 +222,8 @@ private class TvSession(val id: String, private val prefs: android.content.Share
     var url by mutableStateOf("")
     var message by mutableStateOf("")
     var subtitle by mutableStateOf<Uri?>(null)
-    var status by mutableStateOf("Checking playback…")
+    var playback by mutableStateOf(Playback("Checking playback…"))
+    var seeking by mutableStateOf(false)
     var sending by mutableStateOf(false)
     var refresh by mutableIntStateOf(0)
     var history by mutableStateOf<List<String>>(emptyList())
@@ -210,16 +273,17 @@ private class TvSession(val id: String, private val prefs: android.content.Share
  LaunchedEffect(selected, session.refresh) {
   val tv = selected ?: return@LaunchedEffect
   if (tv.id.startsWith("legacy-")) {
-   session.status = "Update this TV receiver to see playback."
+   session.playback = Playback("Update this TV receiver to see playback.")
    return@LaunchedEffect
   }
   (ctx as ComponentActivity).lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-   session.status = "Checking playback…"
+   if (session.playback.media.isEmpty()) session.playback = Playback("Checking playback…")
    while (isActive) {
-    session.status = withContext(Dispatchers.IO) {
-     runCatching { tv.status() }.getOrDefault("Playback status unavailable")
+    val snapshot = withContext(Dispatchers.IO) {
+     runCatching { tv.status() }.getOrDefault(Playback("Playback status unavailable"))
     }
-    delay(4000)
+    if (!session.seeking) session.playback = snapshot
+    delay(if (snapshot.media.isEmpty()) 3000L else 1000L)
    }
   }
  }
@@ -374,7 +438,7 @@ private class TvSession(val id: String, private val prefs: android.content.Share
       Column(Modifier.weight(1f)) {
        Text(tv.name, style = MaterialTheme.typography.titleSmall)
        Text(tv.host, style = MaterialTheme.typography.bodySmall)
-       if (active) Text(session.status, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+       if (active) Text(session.playback.caption, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
       }
      }
     }
@@ -412,6 +476,31 @@ private class TvSession(val id: String, private val prefs: android.content.Share
       }
      ) {
       Icon(painterResource(R.drawable.ic_clipboard_play), contentDescription = "Paste link and play on TV")
+     }
+    }
+   }
+   val playback = session.playback
+   if (selected != null && playback.needsAccess) {
+    item { Text("Enable VLC progress and resume on the TV receiver.", style = MaterialTheme.typography.bodySmall) }
+   } else if (selected != null && playback.media.isNotEmpty() && playback.duration > 0) {
+    item {
+     key(selected.id, playback.media) {
+      PlaybackTimeline(playback, !sending && !session.seeking) { target ->
+       session.seeking = true
+       session.playback = playback.copy(position = target)
+       scope.launch {
+        try {
+         withContext(Dispatchers.IO) { selected.seek(playback.media, target) }
+        } catch (e: CancellationException) {
+         throw e
+        } catch (e: Exception) {
+         session.message = e.message ?: "Seek failed"
+        } finally {
+         session.seeking = false
+         session.refresh++
+        }
+       }
+      }
      }
     }
    }

@@ -13,7 +13,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace StreamDesktop {
-    class Controller {
+    partial class Controller {
         readonly Window window;
         readonly List<Television> tvs;
         Television selected;
@@ -50,7 +50,7 @@ namespace StreamDesktop {
             TitleBar();
             History();
         }
-        readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         T Get<T>(string name) where T : class { return (T)window.FindName(name); }
         Button Btn(string name) { return Get<Button>(name); }
         TextBlock Label(string name) { return Get<TextBlock>(name); }
@@ -127,10 +127,12 @@ namespace StreamDesktop {
                     MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 selected.History.Clear(); Save(); History();
             };
+            InitTimeline();
+            int tick = 0;
             timer.Tick += async (s,e) => {
                 if (checking || window.WindowState == WindowState.Minimized) return;
                 checking = true;
-                try { await Task.WhenAll(tvs.ToArray().Select(Check)); }
+                try { bool all = ++tick % 4 == 0; await Task.WhenAll(tvs.Where(t => all || t == selected).ToArray().Select(Check)); }
                 finally { checking = false; }
             };
             if (!test) window.Loaded += async (s,e) => {
@@ -187,10 +189,11 @@ namespace StreamDesktop {
 
         async Task Check(Television tv) {
             if (tv.Busy) return;
+            int revision = ++tv.Revision;
             string ip = tv.Address;
             Status info = null;
             try { info = await Receiver.Read(ip); } catch (Exception) { }
-            if (tv.Address != ip || tv.Busy) return;
+            if (tv.Address != ip || tv.Busy || tv.Revision != revision) return;
             bool previous = tv.Current != null;
             tv.Current = info != null && info.id == tv.Id ? info : null;
             if (previous != (tv.Current != null)) Devices();
@@ -244,39 +247,7 @@ namespace StreamDesktop {
                 } else Label("TypingHint").Text = "Text entry unavailable. Check TV keyboard support.";
                 input.Focus();
             };
-            var area = Get<Border>("GestureArea");
-            var arrows = Get<Grid>("DirectionPad");
-            Btn("SwitchPad").Click += (s,e) => {
-                bool touch = !area.IsVisible;
-                arrows.Visibility = touch ? Visibility.Collapsed : Visibility.Visible;
-                area.Visibility = touch ? Visibility.Visible : Visibility.Collapsed;
-                Btn("SwitchPad").Content = touch ? "D-pad" : "Touchpad";
-                if (!touch) Btn("RemoteOk").Focus();
-            };
-            Point origin = new Point();
-            bool moved = false;
-            area.MouseLeftButtonDown += (s,e) => {
-                origin = e.GetPosition(area);
-                moved = false;
-                area.CaptureMouse();
-                e.Handled = true;
-            };
-            area.MouseMove += (s,e) => {
-                if (!area.IsMouseCaptured || remote == null) return;
-                Point p = e.GetPosition(area);
-                var delta = p - origin;
-                if (delta.Length < 32) return;
-                remote.Key(Math.Abs(delta.X) > Math.Abs(delta.Y) ?
-                    (delta.X > 0 ? 22 : 21) : (delta.Y > 0 ? 20 : 19));
-                moved = true;
-                origin = p;
-            };
-            area.MouseLeftButtonUp += (s,e) => {
-                if (!area.IsMouseCaptured) return;
-                area.ReleaseMouseCapture();
-                if (!moved && remote != null) remote.Key(23);
-                e.Handled = true;
-            };
+            InitMouse();
             pad.PreviewKeyDown += (s,e) => {
                 if (input.IsKeyboardFocusWithin) {
                     if (e.Key == System.Windows.Input.Key.Enter) {
@@ -314,7 +285,8 @@ namespace StreamDesktop {
         void ReleaseRemote() {
             Get<TextBox>("TvText").Clear();
             Get<StackPanel>("KeyboardPanel").Visibility = Visibility.Collapsed;
-            Get<Border>("GestureArea").ReleaseMouseCapture();
+            StopMouse();
+            MouseHint("");
             var previous = remote;
             remote = null;
             if (codeInput != null) { codeInput.TrySetCanceled(); codeInput = null; }
@@ -379,7 +351,7 @@ namespace StreamDesktop {
                 await Task.Run(() => connection.Listen(() => window.Dispatcher.InvokeAsync(() => {
                     if (remote != connection) return;
                     RemoteState("Connected to " + tv.Name,true,false,false);
-                    Btn(Get<Border>("GestureArea").IsVisible ? "SwitchPad" : "RemoteOk").Focus();
+                    Btn("RemoteOk").Focus();
                 })));
             } catch (Exception ex) {
                 if (remote != connection) return;
@@ -419,8 +391,106 @@ namespace StreamDesktop {
             }
         }
 
+        Slider timeBar;
+        Television dragTv;
+        string dragMedia;
+
+        static string Clock(long milliseconds) {
+            long seconds = Math.Max(0L,milliseconds) / 1000;
+            return (seconds >= 3600 ? (seconds / 3600).ToString() + ":" : "") +
+                (seconds / 60 % 60).ToString("00") + ":" + (seconds % 60).ToString("00");
+        }
+
+        void ShowTimes() {
+            long ms = (long)timeBar.Value;
+            Label("Elapsed").Text = Clock(ms);
+            Label("Remaining").Text = "−" + Clock((long)timeBar.Maximum - ms);
+        }
+
+        void ShowTimeline(Television tv) {
+            var s = tv == null ? null : tv.Current;
+            bool visible = s != null && s.durationMs > 0 && !String.IsNullOrEmpty(s.media);
+            Label("ProgressHint").Visibility = s != null && s.progressAccess == false
+                ? Visibility.Visible : Visibility.Collapsed;
+            Get<StackPanel>("Timeline").Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (dragTv != null) {
+                if (visible && tv == dragTv && s.media == dragMedia && s.seekable && !tv.Busy) return;
+                dragTv = null;
+                timeBar.ReleaseMouseCapture();
+            }
+            if (!visible) return;
+            timeBar.IsEnabled = s.seekable && !tv.Busy;
+            timeBar.ToolTip = s.seekable ? "Click or drag to seek" : "Seeking unavailable";
+            timeBar.Maximum = s.durationMs;
+            timeBar.Value = s.positionMs;
+            ShowTimes();
+        }
+
+        void PreviewSeek(double x) {
+            double fraction = (x - 6) / Math.Max(1,timeBar.ActualWidth - 12);
+            timeBar.Value = Math.Max(0,Math.Min(1,fraction)) * timeBar.Maximum;
+            ShowTimes();
+        }
+
+        void InitTimeline() {
+            timeBar = Get<Slider>("TimeBar");
+            timeBar.PreviewMouseLeftButtonDown += (s,e) => {
+                e.Handled=true;
+                if (selected == null || selected.Current == null || !timeBar.IsEnabled) return;
+                timeBar.Focus();
+                if (!timeBar.CaptureMouse()) return;
+                dragTv = selected;
+                dragMedia = selected.Current.media;
+                PreviewSeek(e.GetPosition(timeBar).X);
+            };
+            timeBar.PreviewMouseMove += (s,e) => {
+                if (dragTv != null && timeBar.IsMouseCaptured) PreviewSeek(e.GetPosition(timeBar).X);
+            };
+            timeBar.PreviewMouseLeftButtonUp += async (s,e) => {
+                if (dragTv == null) return;
+                e.Handled=true;
+                var tv = dragTv;
+                var media = dragMedia;
+                PreviewSeek(e.GetPosition(timeBar).X);
+                dragTv = null;
+                timeBar.ReleaseMouseCapture();
+                await SeekTo(tv,media,(long)timeBar.Value);
+            };
+            timeBar.LostMouseCapture += (s,e) => { dragTv = null; };
+            timeBar.PreviewKeyDown += async (s,e) => {
+                var tv = selected;
+                if (tv == null || tv.Current == null || !timeBar.IsEnabled) return;
+                long target = (long)timeBar.Value;
+                switch (e.Key) {
+                    case System.Windows.Input.Key.Left: target -= 5000; break;
+                    case System.Windows.Input.Key.Right: target += 5000; break;
+                    case System.Windows.Input.Key.Home: target = 0; break;
+                    case System.Windows.Input.Key.End: target = tv.Current.durationMs; break;
+                    default: return;
+                }
+                e.Handled = true;
+                await SeekTo(tv,tv.Current.media,Math.Max(0,Math.Min(target,tv.Current.durationMs)));
+            };
+        }
+
+        async Task SeekTo(Television tv,string media,long position) {
+            if (tv != selected || tv.Busy || tv.Current == null || tv.Current.media != media) return;
+            tv.Revision++;
+            tv.Busy = true;
+            tv.Current.positionMs = position;
+            ShowTimes();
+            try {
+                await Receiver.Seek(tv,media,position);
+                tv.Feedback = "";
+            } catch (Exception e) {
+                tv.Feedback = "Could not seek: " + e.Message;
+            } finally { tv.Busy = false; }
+            await Check(tv);
+        }
+
         void Details() {
             var tv = selected;
+            ShowTimeline(tv);
             bool ready = tv != null && !tv.Busy && tv.Current != null;
             foreach (var name in new [] { "Play","Pause","Stop","Send","Paste","Attach" }) Btn(name).IsEnabled = ready;
             Link.IsEnabled = Btn("Choose").IsEnabled = tv != null && !tv.Busy;
@@ -453,7 +523,7 @@ namespace StreamDesktop {
 
         async Task Command(Television tv, string action, string link, string file, bool resume, string control = null) {
             if (tv == null || tv.Busy) return;
-            tv.Busy = true; tv.Feedback = "Sending…"; Details();
+            tv.Revision++; tv.Busy = true; tv.Feedback = "Sending…"; Details();
             try {
                 tv.Feedback = await Receiver.Send(tv, action, link, file, resume, control);
                 if (resume) {
@@ -496,7 +566,7 @@ namespace StreamDesktop {
         }
 
         int Verify(string path) {
-            tvs.Add(new Television { Id="one", Name="Living room", Address="192.168.1.24", Current=new Status { state="playing", title="Coastline.mp4" } });
+            tvs.Add(new Television { Id="one", Name="Living room", Address="192.168.1.24", Current=new Status { state="playing", title="Coastline.mp4", media="preview", positionMs=1325000, durationMs=5870000, seekable=true } });
             tvs.Add(new Television { Id="two", Name="Bedroom", Address="192.168.1.26", Current=new Status { state="paused", title="Studio.mp4" } });
             tvs[0].Remember("https://example.org/Coastline.mp4");
             tvs[0].Remember("https://example.org/Coastline.mp4");

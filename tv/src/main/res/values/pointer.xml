@@ -1,0 +1,4 @@
+<resources>
+    <string name="pointer_label">Stream Controller PC mouse</string>
+    <string name="pointer_description">Shows a pointer and sends taps and swipes from an approved Windows PC while the receiver runs. Optional control mode uses on-screen control bounds and actions locally. Screen text is never collected or sent. Disable here to stop mouse access.</string>
+</resources>

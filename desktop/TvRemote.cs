@@ -32,7 +32,8 @@ namespace StreamDesktop {
                 pinFile = Path.Combine(Folder, BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(tv.Id))) + ".pin");
         }
 
-        static X509Certificate2 Identity(bool legacy) {
+        internal string MousePin { get { return pinFile + ".mouse"; } }
+        internal static X509Certificate2 Identity(bool legacy) {
             Directory.CreateDirectory(Folder);
             string file = Path.Combine(Folder,legacy ? "identity.dat" : "identity-v2.dat");
             if (legacy && !File.Exists(file)) throw new AuthenticationException("Pair again.");

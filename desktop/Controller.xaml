@@ -149,6 +149,41 @@
        <Button Name="Attach" DockPanel.Dock="Right" Padding="10,7" FontSize="13" ToolTip="VLC reopens the stream and requests resume">Add SRT to current stream</Button>
        <TextBlock Style="{StaticResource Heading}" VerticalAlignment="Center">Playback</TextBlock>
       </DockPanel>
+      <TextBlock Name="ProgressHint" Visibility="Collapsed" Margin="0,0,0,10" TextWrapping="Wrap" Foreground="{DynamicResource Muted}">Enable VLC progress and resume on the TV receiver.</TextBlock>
+      <StackPanel Name="Timeline" Visibility="Collapsed" Margin="0,0,0,12">
+       <Slider Name="TimeBar" Minimum="0" Maximum="1" SmallChange="5000" LargeChange="30000"
+               Height="26" VerticalAlignment="Center" IsMoveToPointEnabled="False"
+               AutomationProperties.Name="VLC playback position" Cursor="Hand">
+        <Slider.Resources>
+         <Style TargetType="RepeatButton">
+          <Setter Property="Focusable" Value="False"/>
+          <Setter Property="Template">
+           <Setter.Value><ControlTemplate TargetType="RepeatButton">
+            <Border Height="5" Background="{TemplateBinding Background}" CornerRadius="2"/>
+           </ControlTemplate></Setter.Value>
+          </Setter>
+         </Style>
+        </Slider.Resources>
+        <Slider.Template>
+         <ControlTemplate TargetType="Slider">
+          <Grid Background="Transparent">
+           <Track Name="PART_Track" VerticalAlignment="Center" Height="20">
+            <Track.DecreaseRepeatButton><RepeatButton Background="{DynamicResource IconInk}"/></Track.DecreaseRepeatButton>
+            <Track.Thumb><Thumb Width="14" Height="14">
+             <Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Fill="{DynamicResource IconInk}"/></ControlTemplate></Thumb.Template>
+            </Thumb></Track.Thumb>
+            <Track.IncreaseRepeatButton><RepeatButton Background="{DynamicResource Outline}"/></Track.IncreaseRepeatButton>
+           </Track>
+          </Grid>
+          <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger></ControlTemplate.Triggers>
+         </ControlTemplate>
+        </Slider.Template>
+       </Slider>
+       <DockPanel LastChildFill="False">
+        <TextBlock Name="Elapsed" DockPanel.Dock="Left" Foreground="{DynamicResource Muted}" FontSize="13"/>
+        <TextBlock Name="Remaining" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="13"/>
+       </DockPanel>
+      </StackPanel>
       <UniformGrid Columns="3">
        <Button Name="Play" Margin="0,0,5,0">▶   Play</Button>
        <Button Name="Pause" Margin="4,0">Ⅱ   Pause</Button>
@@ -189,12 +224,10 @@
      <StackPanel Name="RemoteKeys">
       <Grid>
        <Button Style="{StaticResource RemoteKey}" Tag="26" ToolTip="Power" AutomationProperties.Name="Power" Foreground="#FF8989" FontSize="22" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets">&#xE7E8;</Button>
-       <Button Name="SwitchPad" Style="{StaticResource RemoteKey}" Width="90" Foreground="#FFCB5C" Background="Transparent" FontSize="14">Touchpad</Button>
+       <Button Name="PcMouse" ToolTip="Control the TV with your PC mouse. Esc releases it." Style="{StaticResource RemoteKey}" Width="90" Foreground="#FFCB5C" Background="Transparent" FontSize="14">Mouse</Button>
        <Button Style="{StaticResource RemoteKey}" Tag="164" ToolTip="Mute" AutomationProperties.Name="Mute" Foreground="#F2F6FF" FontSize="22" HorizontalAlignment="Right" FontFamily="Segoe MDL2 Assets">&#xE74F;</Button>
       </Grid>
-      <Border Name="GestureArea" Visibility="Collapsed" Background="#2B3342" CornerRadius="26" Height="190" Margin="0,8" Cursor="Hand">
-       <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#F2F6FF" TextAlignment="Center">Drag to navigate<LineBreak/>Click to select</TextBlock>
-      </Border>
+      <TextBlock Name="MouseStatus" Visibility="Collapsed" Foreground="#FFCB5C" TextWrapping="Wrap" FontSize="14" Margin="0,8"/>
       <Grid Name="DirectionPad" Margin="0,8" Height="190" Width="190">
        <Ellipse Fill="#2B3342"/>
        <RepeatButton Style="{StaticResource RemoteKey}" Delay="400" Interval="140" Tag="19" ToolTip="Up" AutomationProperties.Name="Up" Foreground="#F2F6FF" FontSize="22" VerticalAlignment="Top" Background="Transparent">▲</RepeatButton>
@@ -272,5 +305,13 @@
     <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,0">Use arrow keys, Enter and Backspace while the remote has focus.</TextBlock>
    </StackPanel>
   </ScrollViewer>
+  <Border Name="MouseSurface" Grid.ColumnSpan="3" Panel.ZIndex="20" Background="#F20B1321" Focusable="True" Visibility="Collapsed" Cursor="None" ForceCursor="True">
+   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+    <TextBlock Text="TV mouse active" FontSize="32" Foreground="#FFCB5C" HorizontalAlignment="Center"/>
+    <TextBlock Margin="0,18" Text="Move to point · Left click to tap · Right click to go back" Foreground="White" FontSize="18" HorizontalAlignment="Center"/>
+    <TextBlock Text="Wheel: up/down · Shift + wheel: left/right · Drag to swipe" Foreground="#BACCE4" FontSize="16" HorizontalAlignment="Center"/>
+    <TextBlock Margin="0,32,0,0" Text="Press Esc or click the middle button to release your mouse" Foreground="White" FontSize="18" HorizontalAlignment="Center"/>
+   </StackPanel>
+  </Border>
  </Grid>
 </Window>

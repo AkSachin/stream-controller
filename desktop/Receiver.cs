@@ -14,12 +14,16 @@ using System.Web.Script.Serialization;
 
 namespace StreamDesktop {
     public class Status {
-        public string id, name, state, title;
+        public string id, name, state, title, media;
+        public long positionMs, durationMs;
+        public bool seekable;
+        public bool? progressAccess;
         public bool ok;
         public string error, message;
         public string Caption {
             get {
                 switch (state) {
+                    case "buffering": return "Buffering  ·  " + title;
                     case "playing": return "Now playing  ·  " + title;
                     case "paused": return "Paused  ·  " + title;
                     case "inactive": return "Last stream  ·  " + title;
@@ -35,6 +39,7 @@ namespace StreamDesktop {
         [ScriptIgnore] public string Draft = "", Subtitle, Feedback = "";
         [ScriptIgnore] public Status Current;
         [ScriptIgnore] public bool Busy;
+        [ScriptIgnore] public int Revision;
         public void Remember(string url) {
             History.Remove(url);
             History.Insert(0, url);
@@ -80,6 +85,10 @@ namespace StreamDesktop {
                     return result;
                 }
             }
+        }
+
+        public static Task<Status> Seek(Television tv, string media, long positionMs) {
+            return Request(tv.Address, "seek", Json(new { id = tv.Id, media, positionMs }));
         }
 
         public static Task<Status> Read(string ip) { return Request(ip, "status", null); }

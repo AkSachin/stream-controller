@@ -26,9 +26,15 @@ class ReceiverService:Service(){
 
   private fun updateRunning(value: Boolean) {
    running = value
+   PointerService.instance?.receiverChanged(value)
    onRunningChanged?.invoke(value)
   }
  }
+
+ private val timeline by lazy { VlcTimeline(this) }
+ private val sampler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+ private fun progress(force: Boolean = false): Progress? =
+  if (VlcAccess.granted(this)) timeline.sample(force) else null
 
  override fun onCreate() {
   super.onCreate()
@@ -39,6 +45,13 @@ class ReceiverService:Service(){
    server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
    advertise()
    updateRunning(true)
+   sampler.scheduleWithFixedDelay({
+    try {
+     synchronized(this) { progress() }
+    } catch (e: Exception) {
+     android.util.Log.w("VlcTimeline", e.javaClass.simpleName)
+    }
+   }, 0, 1, java.util.concurrent.TimeUnit.SECONDS)
   } catch (e: Exception) {
    android.util.Log.e("ReceiverService", "Receiver startup failed", e)
    Toast.makeText(this, "Could not start receiver", Toast.LENGTH_LONG).show()
@@ -67,14 +80,21 @@ class ReceiverService:Service(){
 
  @Synchronized
  fun status(): JSONObject {
+  val p = progress()
   val uri = currentUrl?.let { Uri.parse(it) }
   val active = getSystemService(AudioManager::class.java).isMusicActive
   // Only expose a display label, never the playback URL or its query credentials.
   return JSONObject()
    .put("id", receiverId)
    .put("name", deviceName)
-   .put("title", uri?.lastPathSegment?.takeIf { it.isNotBlank() } ?: uri?.host.orEmpty())
+   .put("progressAccess", VlcAccess.granted(this))
+   .put("media", p?.token.orEmpty())
+   .put("positionMs", p?.position ?: 0L)
+   .put("durationMs", p?.duration ?: 0L)
+   .put("seekable", p?.seekable == true)
+   .put("title", p?.title ?: uri?.lastPathSegment?.takeIf { it.isNotBlank() } ?: uri?.host.orEmpty())
    .put("state", when {
+    p != null -> p.state
     uri == null -> "idle"
     active -> "playing"
     paused -> "paused"
@@ -125,15 +145,19 @@ class ReceiverService:Service(){
    "Open Stream Controller Receiver on the TV and select Enable playback from Home, then allow Display over other apps."
   }
   val track = srt?.let(::saveSubtitle)
+  val previous = progress(force = true)
+  val offset = if (previous != null && previous.seekable && currentUrl == url && resume)
+   previous.position else timeline.saved(uri)
   val playback = Intent(Intent.ACTION_VIEW).apply {
    setPackage("org.videolan.vlc")
    setDataAndType(uri, "video/*")
    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-   putExtra("from_start", !resume)
+   putExtra("from_start", !resume && offset == 0L)
+   if (offset > 0) putExtra("position", offset)
    track?.let { putExtra("subtitles_location", it.absolutePath) }
   }
   val audio = getSystemService(AUDIO_SERVICE) as AudioManager
-  if (currentUrl != null || audio.isMusicActive) {
+  if (currentUrl != null || audio.isMusicActive || previous != null) {
    control("stop")
    // Media keys are asynchronous. Wait on the HTTP worker for playback to drain.
    val deadline = SystemClock.elapsedRealtime() + 2000L
@@ -147,9 +171,11 @@ class ReceiverService:Service(){
   startActivity(playback)
   paused = false
   currentUrl = url
+  timeline.launch(uri, offset)
  }
  @Synchronized
  fun control(action: String) {
+  if (action == "stop" || action == "pause") progress(force = true)
   val key = when (action) {
    "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
    "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
@@ -161,12 +187,19 @@ class ReceiverService:Service(){
   audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
   paused = action == "pause"
   if (action == "stop") {
+   timeline.stop()
    currentUrl = null
    subtitleFile?.delete()
    subtitleFile = null
   }
  }
- override fun onDestroy(){http?.stop();updateRunning(false);reg?.let{runCatching{nsd?.unregisterService(it)}};super.onDestroy()}
+ @Synchronized
+ fun seek(id: String, media: String, position: Long) {
+  require(id == receiverId && media.isNotEmpty()) { "TV or playback changed." }
+  check(VlcAccess.granted(this)) { "Enable VLC progress on the TV." }
+  timeline.seek(media, position)
+ }
+ override fun onDestroy(){sampler.shutdownNow();http?.stop();updateRunning(false);reg?.let{runCatching{nsd?.unregisterService(it)}};super.onDestroy()}
  override fun onBind(i:Intent?):IBinder?=null
 }
 class Server(val svc:ReceiverService):NanoHTTPD(8765){
@@ -182,6 +215,13 @@ class Server(val svc:ReceiverService):NanoHTTPD(8765){
   if(s.method==Method.OPTIONS)return response(JSONObject().put("ok",true))
   if (s.uri == "/status" && s.method == Method.GET) return newFixedLengthResponse(Response.Status.OK, "application/json", svc.status().toString())
   if(s.uri=="/health")return response(JSONObject().put("ok",true))
+  if (s.uri == "/seek" && s.method == Method.POST) {
+   val body = HashMap<String, String>()
+   s.parseBody(body)
+   val request = JSONObject(requireNotNull(body["postData"]))
+   svc.seek(request.getString("id"), request.getString("media"), request.getLong("positionMs"))
+   return response(JSONObject().put("ok", true))
+  }
   if(s.uri=="/control"&&s.method==Method.POST){val m=HashMap<String,String>();s.parseBody(m);val j=JSONObject(requireNotNull(m["postData"]));svc.control(j.optString("action"));return response(JSONObject().put("ok",true))}
   if (s.uri == "/subtitle" && s.method == Method.POST) {
    val files = HashMap<String, String>()

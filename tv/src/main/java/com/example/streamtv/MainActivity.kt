@@ -8,11 +8,34 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.*
 class MainActivity:Activity(){
+ private lateinit var progressAccess: Button
  private lateinit var status: TextView
  private lateinit var backgroundAccess: Button
 
+ private lateinit var mouseSettings: Button
+ private lateinit var allowMouse: Button
+ private lateinit var forgetMouse: Button
+ private val refreshMouse: () -> Unit = {
+  val active = PointerService.instance != null
+  mouseSettings.text = when {
+   !active -> "Enable PC mouse in Accessibility settings"
+   PointerService.failed -> "Mouse unavailable · Restart receiver"
+   else -> "PC mouse enabled · Manage accessibility"
+  }
+  forgetMouse.visibility = if (active) android.view.View.VISIBLE else android.view.View.GONE
+  val request = PointerService.request
+  allowMouse.visibility = if (request == null) android.view.View.GONE else android.view.View.VISIBLE
+  if (request != null) {
+   allowMouse.text = "Allow PC mouse only if Windows shows " + request.code
+   allowMouse.setOnClickListener { PointerService.instance?.approve(request) }
+  }
+ }
+
  override fun onResume() {
   super.onResume()
+  progressAccess.text = if (VlcAccess.granted(this)) "VLC progress enabled · Manage access"
+   else "Enable VLC progress and resume"
+  refreshMouse()
   backgroundAccess.text = if (Settings.canDrawOverlays(this)) {
    "Playback from Home enabled · Manage access"
   } else {
@@ -42,6 +65,8 @@ class MainActivity:Activity(){
  override fun onStart() {
   super.onStart()
   ReceiverService.screenVisible = true
+  PointerService.onChange = refreshMouse
+  refreshMouse()
   ReceiverService.onRunningChanged = showStatus
   showStatus(ReceiverService.running)
  }
@@ -50,6 +75,7 @@ class MainActivity:Activity(){
   if (ReceiverService.onRunningChanged === showStatus) {
    ReceiverService.onRunningChanged = null
   }
+  if (PointerService.onChange === refreshMouse) PointerService.onChange = null
   ReceiverService.screenVisible = false
   super.onStop()
  }
@@ -78,6 +104,45 @@ class MainActivity:Activity(){
  l.addView(Button(this).apply{text="Stop receiver";setOnClickListener{stopService(Intent(this@MainActivity,ReceiverService::class.java))}})
  backgroundAccess = Button(this).apply { setOnClickListener { openPlaybackSettings() } }
  l.addView(backgroundAccess)
+ progressAccess = Button(this).apply {
+  setOnClickListener {
+   android.app.AlertDialog.Builder(this@MainActivity)
+    .setTitle("VLC progress and resume")
+    .setMessage("Allow Stream Controller VLC progress in Notification access to show playback time and seek from your controllers. Android grants notification access for media sessions. This app only uses VLC playback data and saves resume times here on the TV. Devices on your trusted network can see playback progress and control playback.")
+    .setPositiveButton("Open settings") { _, _ ->
+     if (runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.isFailure)
+      Toast.makeText(this@MainActivity, "Open Settings → Special app access → Notification access", Toast.LENGTH_LONG).show()
+    }.setNegativeButton("Cancel", null).show()
+  }
+ }
+ l.addView(progressAccess)
+ allowMouse = Button(this)
+ l.addView(allowMouse)
+ mouseSettings = Button(this).apply {
+  setOnClickListener {
+   if (runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.isFailure) {
+    Toast.makeText(this@MainActivity, "Open Settings → Accessibility → Stream Controller PC mouse", Toast.LENGTH_LONG).show()
+   }
+  }
+ }
+ l.addView(mouseSettings)
+ forgetMouse = Button(this).apply {
+  text = "Forget approved mouse PCs"
+  setOnClickListener {
+   PointerService.instance?.forget()
+   Toast.makeText(this@MainActivity, "PC mouse access revoked", Toast.LENGTH_SHORT).show()
+  }
+ }
+ l.addView(forgetMouse)
+ val mouseOptions = getSharedPreferences("mouse-options", MODE_PRIVATE)
+ l.addView(CheckBox(this).apply {
+  text = "Use accessible controls for mouse clicks and scrolling"
+  textSize = 17f
+  isChecked = mouseOptions.getBoolean("controls", false)
+  setOnCheckedChangeListener { _, checked ->
+   mouseOptions.edit().putBoolean("controls", checked).apply()
+  }
+ })
  l.addView(CheckBox(this).apply {
   text = "Start receiver when TV boots"
   textSize = 18f

@@ -3,11 +3,8 @@ package com.example.streamphone
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -160,7 +157,6 @@ internal fun RemoteScreen(activity: ComponentActivity, tv: Tv, exit: () -> Unit)
 @Composable
 private fun RemotePad(enabled: Boolean, keyboard: Boolean, type: (String) -> Boolean, send: (Int) -> Unit) {
     var panel by remember { mutableStateOf("") }
-    var touch by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) panel = "" }
     val body = Color(0xFF171C25)
     val key = Color(0xFF2B3342)
@@ -227,33 +223,9 @@ private fun RemotePad(enabled: Boolean, keyboard: Boolean, type: (String) -> Boo
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             control("Power", "", 26, accent = Color(0xFFFF8989))
-            TextButton(onClick = { touch = !touch }, enabled = enabled) {
-                Text(if (touch) "D-pad" else "Touchpad", color = gold)
-            }
             control("Mute", "", 164)
         }
-        if (touch) {
-            Box(Modifier.size(202.dp).background(key, RoundedCornerShape(28.dp))
-                .semantics { contentDescription = "Swipe to navigate, tap to select" }
-                .pointerInput(enabled) {
-                    if (enabled) detectTapGestures { send(23) }
-                }.pointerInput(enabled) {
-                    var distance = Offset.Zero
-                    if (enabled) detectDragGestures(onDragStart = { distance = Offset.Zero }) { change, delta ->
-                        change.consume()
-                        distance += delta
-                        if (distance.getDistance() >= 30.dp.toPx()) {
-                            val (x, y) = distance
-                            send(if (kotlin.math.abs(x) > kotlin.math.abs(y)) {
-                                if (x > 0) 22 else 21
-                            } else if (y > 0) 20 else 19)
-                            distance = Offset.Zero
-                        }
-                    }
-                }, contentAlignment = Alignment.Center) {
-                Text("Swipe to navigate\nTap to select", color = Color.White)
-            }
-        } else Box(Modifier.size(202.dp).background(key, CircleShape).padding(5.dp)) {
+        Box(Modifier.size(202.dp).background(key, CircleShape).padding(5.dp)) {
             @Composable fun arrow(place: Alignment, name: String, glyph: String, code: Int) {
                 Box(Modifier.align(place)) { control(name, glyph, code, false) }
             }

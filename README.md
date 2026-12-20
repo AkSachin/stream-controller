@@ -4,11 +4,11 @@
 
 # <img src="desktop/StreamLogo.png" width="36" alt=""> Stream Controller
 
-[**Download v1.3.1**](https://github.com/AkSachin/stream-controller/releases/tag/v1.3.1) · [Installation](#what-to-install) · [TV remote](#use-the-tv-remote) · [Troubleshooting](#troubleshooting)
+[**Download v1.5**](https://github.com/AkSachin/stream-controller/releases/tag/v1.5) · [Installation](#what-to-install) · [TV remote](#use-the-tv-remote) · [Troubleshooting](#troubleshooting)
 
 Control VLC on an Android TV or Google TV from an Android phone or a Windows PC. The TV streams the video directly from the link. The controller sends the link, optional subtitles, and playback commands over your local network.
 
-**New in v1.3.1** — Each phone and Windows profile gets a unique remote name for new pairings. This helps the TV distinguish controllers when several people use the same TV. The v1.3 TV receiver is unchanged.
+**New in v1.5** - Click, tap or drag the VLC timeline to seek. Resume a video from a changed link with the same filename. Windows also supports an optional TV mouse pointer. Update the TV receiver and your controllers together.
 
 ## Screenshots
 
@@ -26,9 +26,9 @@ Open **[Releases](https://github.com/AkSachin/stream-controller/releases/latest)
 
 | Device | Install | Purpose |
 | --- | --- | --- |
-| Android TV or Google TV | **[VLC for Android](https://play.google.com/store/apps/details?id=org.videolan.vlc)** and [StreamController-tv-1.3.apk](https://github.com/AkSachin/stream-controller/releases/download/v1.3.1/StreamController-tv-1.3.apk) | Both are required. The receiver accepts commands and VLC plays the video. |
-| Android phone | [StreamController-phone-1.3.1.apk](https://github.com/AkSachin/stream-controller/releases/download/v1.3.1/StreamController-phone-1.3.1.apk) | Phone remote |
-| Windows 10 or 11 PC | [StreamController-Windows-Setup-1.3.1.exe](https://github.com/AkSachin/stream-controller/releases/download/v1.3.1/StreamController-Windows-Setup-1.3.1.exe) | Installs the desktop remote and Start menu shortcut |
+| Android TV or Google TV | **[VLC for Android](https://play.google.com/store/apps/details?id=org.videolan.vlc)** and [StreamController-tv-1.5.apk](https://github.com/AkSachin/stream-controller/releases/download/v1.5/StreamController-tv-1.5.apk) | Both are required. The receiver accepts commands and VLC plays the video. |
+| Android phone | [StreamController-phone-1.5.apk](https://github.com/AkSachin/stream-controller/releases/download/v1.5/StreamController-phone-1.5.apk) | Phone remote |
+| Windows 10 or 11 PC | [StreamController-Windows-Setup-1.5.exe](https://github.com/AkSachin/stream-controller/releases/download/v1.5/StreamController-Windows-Setup-1.5.exe) | Installs the desktop remote and Start menu shortcut |
 
 Use either remote or both. The Android apps require Android 8.0 or later. You do not need VLC on the phone or PC, a USB cable, ADB, or Android Studio to use the apps.
 
@@ -50,9 +50,9 @@ Open the **phone APK** on the phone and install it. If prompted, allow installat
 
 ### Windows
 
-Close any previous copy of Stream Controller, run the **Setup EXE**, and open **Stream Controller** from Start. The installer is per user. Windows may show an unknown publisher warning because the Windows binaries are unsigned. Verify the download against [SHA256SUMS.txt](https://github.com/AkSachin/stream-controller/releases/download/v1.3.1/SHA256SUMS.txt).
+Close any previous copy of Stream Controller, run the **Setup EXE**, and open **Stream Controller** from Start. The installer is per user. Windows may show an unknown publisher warning because the Windows binaries are unsigned. Verify the download against [SHA256SUMS.txt](https://github.com/AkSachin/stream-controller/releases/download/v1.5/SHA256SUMS.txt).
 
-Alternatively, run the [portable EXE](https://github.com/AkSachin/stream-controller/releases/download/v1.3.1/StreamController-Windows-Portable-1.3.1.exe) without installing, or use the [MSI](https://github.com/AkSachin/stream-controller/releases/download/v1.3.1/StreamController-Windows-1.3.1.msi) instead of Setup. Choose only one Windows package. The app requires .NET Framework 4.8.
+Alternatively, run the [portable EXE](https://github.com/AkSachin/stream-controller/releases/download/v1.5/StreamController-Windows-Portable-1.5.exe) without installing, or use the [MSI](https://github.com/AkSachin/stream-controller/releases/download/v1.5/StreamController-Windows-1.5.msi) instead of Setup. Choose only one Windows package. The app requires .NET Framework 4.8.
 
 ## Use the TV remote
 
@@ -62,13 +62,9 @@ On first use, enter the six-character code shown on your TV. Pair each phone or 
 
 **Upgrading multiple controllers from v1.3 or earlier?** Existing pairings keep their old names. If one remote disconnects when another connects, update each affected controller and select **Pair again** on the remote screen, one device at a time. Enter the new code shown on the TV for each device. Repeat for each affected TV. You can keep your playback history and the existing TV receiver. Simultaneous control depends on the TV's remote service.
 
-| D-pad | Touchpad |
-| :---: | :---: |
-| [<img src="docs/screenshots/dpad.png" width="220" alt="Android TV remote with directional pad, media keys and keyboard">](docs/screenshots/dpad.png) | [<img src="docs/screenshots/touchpad.png" width="220" alt="Android remote with a swipe and tap area">](docs/screenshots/touchpad.png) |
-
 | Control | How to use it |
 | --- | --- |
-| Navigation | Use the arrows and **OK**, or select **Touchpad** to swipe or drag and tap or click to select. Choose **D-pad** to switch back. |
+| Navigation | Use the D-pad arrows and **OK**. Windows also has a [Mouse mode](#windows-mouse-mode) for pointing at controls on the TV. |
 | Playback | Use **Play/Pause**, **Stop**, **Previous**, **Next**, **Rewind** and **Fast forward**. The TV app determines the seek interval and which commands work. |
 | Keyboard | Focus a text field on the TV. Open the keyboard icon on Android or **Keys** on Windows, type your text and send it. Use **Enter** to submit the search on the TV. |
 | Captions and audio | **CC** toggles captions in supported apps. For audio tracks, choose **More → Audio**. To load an external SRT in VLC, use the main controller. |
@@ -76,6 +72,19 @@ On first use, enter the six-character code shown on your TV. Pair each phone or 
 | Windows shortcuts | With the remote focused, use arrows to move, Enter to select, Backspace to go back and Space to play or pause. |
 
 Available commands depend on the TV and the active app. A sleeping TV may disconnect from Wi-Fi. **Assist** invokes the TV assistant without sending microphone audio from your controller.
+
+### Windows mouse mode
+
+Mouse mode requires the updated Windows app and TV receiver. Phone navigation uses the D-pad.
+
+1. Open the TV receiver and select **Enable PC mouse in Accessibility settings**. Enable **Stream Controller PC mouse** and return to the receiver. This grants cross-app gesture access and access to active window controls. Only enable it for a PC you trust.
+2. On Windows, select that TV, open its paired remote and click **Mouse**. When prompted, compare the codes on both screens. Approve the PC on the TV only if the codes match. Mouse approval is separate from normal remote pairing and uses mutual TLS on TCP 8766.
+3. Move the mouse to point. Left-click to tap, right-click for Back, or drag and release to send a swipe. The wheel moves TV focus up or down. Hold **Shift** while scrolling to move left or right across a row. The pointer hides after eight seconds without movement.
+4. Press **Esc**, click the middle button or switch away from the Windows app to release the PC mouse. The D-pad remains available.
+
+If taps do not work, turn on **Use accessible controls for mouse clicks and scrolling** in the TV receiver. This uses control bounds and actions locally without collecting screen text. Some TV apps ignore touch or expose no actionable controls. Use the D-pad in those apps.
+
+Choose **Forget approved mouse PCs** on the receiver to revoke mouse trust. Turn off the accessibility service in TV settings to remove access entirely. Keep both receiver ports on your trusted network.
 
 ## Play a video
 
@@ -86,6 +95,14 @@ Available commands depend on the TV and the active app. A sleeping TV may discon
 5. **Play again** requests VLC's saved position when available. History stores up to 100 links per TV on each controller independently. Use **Remove** for one link or **Clear history** for the selected TV. Subtitle files are not stored in history.
 
 Both controllers default to dark mode. Use the switch in the header to change themes.
+
+### Seek and resume across links
+
+With version 1.5 on the TV and controller, select **Enable VLC progress and resume → Open settings** on the TV. Grant notification access to **Stream Controller VLC progress**. Android grants broad access. The receiver uses it to query VLC media sessions and does not process notifications. Use a trusted network because playback status and controls are available to devices on the LAN.
+
+For videos with a known duration, the timeline above **Play**, **Pause**, and **Stop** shows elapsed time on the left and time remaining on the right. Click or drag to seek when VLC supports it. Live streams may have no timeline.
+
+The TV remembers positions across phone and Windows controllers. Paste a fresh URL ending in the same filename and extension to resume. Matching uses the decoded, case-sensitive filename and ignores the host, folders and query string. Unrelated files with identical names can share a position. Only positions recorded by the updated receiver are available for this feature.
 
 ## Troubleshooting
 
@@ -110,7 +127,7 @@ Install Android SDK 35 and use the bundled Gradle wrapper. The project specifies
 
 On macOS or Linux, run `./gradlew :phone:assembleDebug :tv:assembleDebug`. APKs are written to `phone/build/outputs/apk/debug/` and `tv/build/outputs/apk/debug/`.
 
-For distribution, use **Build → Generate Signed App Bundle or APK → APK** in Android Studio and sign each module with your own private key. Keep signing keys outside the repository. The v1.3.1 release uses the original development certificate for compatibility with existing installations.
+For distribution, use **Build → Generate Signed App Bundle or APK → APK** in Android Studio and sign each module with your own private key. Keep signing keys outside the repository. The v1.5 release uses the original development certificate for compatibility with existing installations.
 
 ### Windows desktop
 
@@ -120,4 +137,4 @@ On 64-bit Windows with .NET Framework 4.8 and Windows PowerShell, run from the p
 .\desktop\build.cmd
 ```
 
-Run `desktop\StreamController.exe`. To build the per-user installer, run `.\desktop\Package.ps1` in Windows PowerShell. The script uses Windows Installer and MakeCab and writes the Windows packages to `Releases/1.3.1/`.
+Run `desktop\StreamController.exe`. To build the per-user installer, run `.\desktop\Package.ps1` in Windows PowerShell. The script uses Windows Installer and MakeCab and writes the Windows packages to `Releases/1.5/`.

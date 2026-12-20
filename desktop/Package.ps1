@@ -3,10 +3,10 @@ Push-Location $PSScriptRoot
 try {
 & .\build.cmd
 if ($LASTEXITCODE) { throw 'App build failed' }
-$out = (New-Item -ItemType Directory -Force ../Releases/1.3.1).FullName
+$out = (New-Item -ItemType Directory -Force ../Releases/1.5).FullName
 $temp = (New-Item -ItemType Directory -Force ../build/WinPackage).FullName
 $exe = (Resolve-Path StreamController.exe).Path
-Copy-Item $exe "$out/StreamController-Windows-Portable-1.3.1.exe" -Force
+Copy-Item $exe "$out/StreamController-Windows-Portable-1.5.exe" -Force
 Copy-Item $exe "$temp/ControllerExe" -Force
 $msi = "$temp/StreamController.msi"
 Push-Location $temp
@@ -51,7 +51,7 @@ Table AdminExecuteSequence 'Action CHAR(72) NOT NULL,Condition CHAR(255),Sequenc
 $i=0
 foreach ($action in 'CostInitialize FileCost CostFinalize InstallValidate InstallInitialize InstallAdminPackage InstallFiles InstallFinalize'.Split(' ')) { $i+=100; Row AdminExecuteSequence 'Action,Sequence' @($action,$i) }
 Table InstallUISequence 'Action CHAR(72) NOT NULL,Condition CHAR(255),Sequence SHORT' Action
-$properties=@{ProductCode='{C9BF1337-EF27-4578-9067-358476755526}';UpgradeCode='{01B00098-60A7-477F-9DFA-7ABAD08CB147}';ProductLanguage='1033';ProductName='Stream Controller';ProductVersion='1.3.1';Manufacturer='Stream Controller';INSTALLLEVEL='1';ARPNOMODIFY='1';DefaultUIFont='DlgFont8'}
+$properties=@{ProductCode='{EB490230-2778-49D9-AD9B-29BF31CFD9A9}';UpgradeCode='{01B00098-60A7-477F-9DFA-7ABAD08CB147}';ProductLanguage='1033';ProductName='Stream Controller';ProductVersion='1.5.0';Manufacturer='Stream Controller';INSTALLLEVEL='1';ARPNOMODIFY='1';DefaultUIFont='DlgFont8'}
 Table Upgrade 'UpgradeCode CHAR(38) NOT NULL,VersionMin CHAR(20),VersionMax CHAR(20),Language CHAR(255),Attributes LONG NOT NULL,Remove CHAR(255),ActionProperty CHAR(72) NOT NULL' 'UpgradeCode`,`VersionMin`,`VersionMax`,`Language`,`Attributes'
 Row Upgrade 'UpgradeCode,VersionMin,VersionMax,Attributes,ActionProperty' @($properties.UpgradeCode,'1.0.0',$properties.ProductVersion,256,'OLDPRODUCTS')
 Row Property 'Property,Value' @('SecureCustomProperties','OLDPRODUCTS')
@@ -63,7 +63,7 @@ Row Directory 'Directory,Directory_Parent,DefaultDir' @('ProgramMenuFolder','TAR
 Row Directory 'Directory,Directory_Parent,DefaultDir' @('AppPrograms','LocalAppDataFolder','Programs')
 Row Directory 'Directory,Directory_Parent,DefaultDir' @('INSTALLDIR','AppPrograms','STRCTRL|StreamController')
 Row Component 'Component,ComponentId,Directory_,Attributes,KeyPath' @('Core','{751CC80C-A31C-4778-896B-189219B4C92B}','INSTALLDIR',4,'Installed')
-Row Registry 'Registry,Root,Key,Name,Value,Component_' @('Installed',1,'Software\StreamController','Version','1.3.1','Core')
+Row Registry 'Registry,Root,Key,Name,Value,Component_' @('Installed',1,'Software\StreamController','Version','1.5','Core')
 Row Feature 'Feature,Title,Level,Attributes' @('App','Stream Controller',1,0)
 Row FeatureComponents 'Feature_,Component_' @('App','Core')
 Row File 'File,Component_,FileName,FileSize,Attributes,Sequence' @('ControllerExe','Core','STRCTRL.EXE|StreamController.exe',[int](Get-Item $exe).Length,512,1)
@@ -85,10 +85,10 @@ Invoke-Msi $db Commit @()
 [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
 [GC]::Collect()
 [GC]::WaitForPendingFinalizers()
-Copy-Item $msi "$out\StreamController-Windows-1.3.1.msi" -Force
+Copy-Item $msi "$out\StreamController-Windows-1.5.msi" -Force
 
-$package="$out\StreamController-Windows-1.3.1.msi"
-$setup="$out\StreamController-Windows-Setup-1.3.1.exe"
+$package="$out\StreamController-Windows-1.5.msi"
+$setup="$out\StreamController-Windows-Setup-1.5.exe"
 $source=[IO.File]::ReadAllText((Resolve-Path Setup.cs).Path).Replace("MSI_HASH",(Get-FileHash $package).Hash)
 [IO.File]::WriteAllText("$temp\Setup.cs",$source)
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:StreamController.ico /r:System.Windows.Forms.dll "/resource:$package,StreamController.msi" "/out:$setup" "$temp\Setup.cs"
