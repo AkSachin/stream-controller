@@ -20,7 +20,7 @@ class ReceiverService:Service(){
   // The service and activity share the main thread and process.
   // Requests arrive on NanoHTTPD workers, while the activity runs on the main thread.
   @Volatile var screenVisible = false
-  var running = false
+  @Volatile var running = false
    private set
   var onRunningChanged: ((Boolean) -> Unit)? = null
 
@@ -39,12 +39,20 @@ class ReceiverService:Service(){
  override fun onCreate() {
   super.onCreate()
   startForeground(5, notification())
-  try {
+  sampler.execute {
+   try {
    val server = Server(this)
-   http = server
+   server.makeSecure(ControllerAccess.get(this).tls(), arrayOf("TLSv1.2"))
    server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
-   advertise()
-   updateRunning(true)
+   Handler(mainLooper).post {
+    if (sampler.isShutdown) server.stop() else {
+     http = server
+     runCatching { advertise() }
+     updateRunning(true)
+     Toast.makeText(this, "Receiver is up and running", Toast.LENGTH_SHORT).show()
+    }
+   }
+   if (sampler.isShutdown) return@execute
    sampler.scheduleWithFixedDelay({
     try {
      synchronized(this) { progress() }
@@ -54,8 +62,11 @@ class ReceiverService:Service(){
    }, 0, 1, java.util.concurrent.TimeUnit.SECONDS)
   } catch (e: Exception) {
    android.util.Log.e("ReceiverService", "Receiver startup failed", e)
+   Handler(mainLooper).post {
    Toast.makeText(this, "Could not start receiver", Toast.LENGTH_LONG).show()
    stopSelf()
+   }
+  }
   }
  }
 
@@ -67,14 +78,14 @@ class ReceiverService:Service(){
  }
  fun notification():Notification{val id="streamreceiver";if(Build.VERSION.SDK_INT>=26)getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(id,"Stream receiver",NotificationManager.IMPORTANCE_LOW))
  return NotificationCompat.Builder(this,id).setContentTitle("Stream Controller receiver active").setContentText("Ready on local Wi-Fi").setSmallIcon(R.mipmap.ic_stream_mono).setOngoing(true).build()}
- private val receiverId by lazy {
+ internal val receiverId by lazy {
   val prefs = getSharedPreferences("receiver", MODE_PRIVATE)
   prefs.getString("id", null) ?: java.util.UUID.randomUUID().toString().also {
    prefs.edit().putString("id", it).apply()
   }
  }
 
- private val deviceName: String
+ internal val deviceName: String
   get() = android.provider.Settings.Global.getString(contentResolver, "device_name")
    ?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
@@ -142,7 +153,7 @@ class ReceiverService:Service(){
 
   // Android may silently discard a background activity launch. Check before stopping VLC.
   check(Build.VERSION.SDK_INT < 29 || screenVisible || android.provider.Settings.canDrawOverlays(this)) {
-   "Open Stream Controller Receiver on the TV and select Enable playback from Home, then allow Display over other apps."
+   "Open Stream Controller Receiver on the TV and select Enable Play from Home, then allow Display over other apps."
   }
   val track = srt?.let(::saveSubtitle)
   val previous = progress(force = true)
@@ -199,7 +210,7 @@ class ReceiverService:Service(){
   check(VlcAccess.granted(this)) { "Enable VLC progress on the TV." }
   timeline.seek(media, position)
  }
- override fun onDestroy(){sampler.shutdownNow();http?.stop();updateRunning(false);reg?.let{runCatching{nsd?.unregisterService(it)}};super.onDestroy()}
+ override fun onDestroy(){ControllerAccess.get(this).cancel();sampler.shutdown();http?.stop();updateRunning(false);reg?.let{runCatching{nsd?.unregisterService(it)}};super.onDestroy()}
  override fun onBind(i:Intent?):IBinder?=null
 }
 class Server(val svc:ReceiverService):NanoHTTPD(8765){
@@ -212,7 +223,22 @@ class Server(val svc:ReceiverService):NanoHTTPD(8765){
 
  override fun serve(s:IHTTPSession):Response {
   return try {
-  if(s.method==Method.OPTIONS)return response(JSONObject().put("ok",true))
+  val access = ControllerAccess.get(svc)
+  if (s.uri == "/pair/start" || s.uri == "/pair/finish") {
+   require(s.method == Method.POST && (s.headers["content-length"]?.toIntOrNull() ?: 0) in 1..2048)
+   require(s.headers["content-type"]?.startsWith("application/json") == true)
+   val body = HashMap<String,String>()
+   s.parseBody(body)
+   val input = JSONObject(requireNotNull(body["postData"]))
+   check(input.optString("id") == svc.receiverId) { "TV changed. Find TVs again." }
+   return response(if (s.uri == "/pair/start") access.begin(input) else access.finish(input))
+  }
+  if (!access.accepts(s.headers["authorization"])) {
+   if (s.uri == "/status" && s.method == Method.GET)
+    return response(JSONObject().put("id",svc.receiverId).put("name",svc.deviceName).put("state","locked"))
+   return newFixedLengthResponse(Response.Status.UNAUTHORIZED,"application/json",
+    JSONObject().put("ok",false).put("error","Pair this device on the TV.").toString())
+  }
   if (s.uri == "/status" && s.method == Method.GET) return newFixedLengthResponse(Response.Status.OK, "application/json", svc.status().toString())
   if(s.uri=="/health")return response(JSONObject().put("ok",true))
   if (s.uri == "/seek" && s.method == Method.POST) {
@@ -244,5 +270,5 @@ class Server(val svc:ReceiverService):NanoHTTPD(8765){
   response(JSONObject().put("ok",false).put("error","Not found"))
  }catch(e:Exception){response(JSONObject().put("ok",false).put("error",e.message?: "Request failed"))}
  }
- fun response(j:JSONObject):Response=newFixedLengthResponse(Response.Status.OK,"application/json",j.toString()).apply{addHeader("Access-Control-Allow-Origin","*");addHeader("Access-Control-Allow-Headers","Content-Type")}
+ fun response(j:JSONObject):Response=newFixedLengthResponse(Response.Status.OK,"application/json",j.toString())
 }

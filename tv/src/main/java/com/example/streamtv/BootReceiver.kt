@@ -9,7 +9,7 @@ import android.util.Log
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED || !isEnabled(context)) return
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         try {
             context.startForegroundService(Intent(context, ReceiverService::class.java))
         } catch (e: IllegalStateException) {
@@ -20,19 +20,14 @@ class BootReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        // Android persists the component state across reboots and app updates.
-        fun isEnabled(context: Context): Boolean =
-            context.packageManager.getComponentEnabledSetting(
-                ComponentName(context, BootReceiver::class.java)
-            ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-
-        fun setEnabled(context: Context, enabled: Boolean) {
-            context.packageManager.setComponentEnabledSetting(
-                ComponentName(context, BootReceiver::class.java),
-                if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP
-            )
+        // Clear the old in-app toggle override once. The manifest now enables boot startup.
+        fun restoreManifestDefault(context: Context) {
+            val component = ComponentName(context, BootReceiver::class.java)
+            val manager = context.packageManager
+            if (manager.getComponentEnabledSetting(component) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                manager.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                    PackageManager.DONT_KILL_APP)
+            }
         }
     }
 }

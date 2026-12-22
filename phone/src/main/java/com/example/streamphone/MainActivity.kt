@@ -1,6 +1,7 @@
 package com.example.streamphone
 
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.lifecycleScope
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.res.painterResource
@@ -33,7 +34,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.net.toUri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
-import java.net.HttpURLConnection
+import javax.net.ssl.*
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
 import java.net.URL
 
 internal data class Playback(
@@ -42,7 +46,9 @@ internal data class Playback(
     val position: Long = 0,
     val duration: Long = 0,
     val seekable: Boolean = false,
-    val needsAccess: Boolean = false
+    val needsAccess: Boolean = false,
+    val authorized: Boolean = false,
+    val needsPairing: Boolean = false
 )
 
 private fun playTime(ms: Long): String {
@@ -76,11 +82,87 @@ private fun PlaybackTimeline(p: Playback, enabled: Boolean, seek: (Long) -> Unit
     }
 }
 
-data class Tv(val id: String, val name: String, val host: String, val port: Int, val service: String) {
-    val base get() = "http://${if (':' in host) "[$host]" else host}:$port"
+data class Tv(val id: String, val name: String, val host: String, val port: Int, val service: String, private val prefs: android.content.SharedPreferences) {
+    private val base get() = "https://${if (':' in host) "[$host]" else host}:$port"
+    private val credentials get() = prefs.getString(id, null)?.let(::JSONObject)
+
+    // Only the code request can bootstrap trust. Compare the certificate hint on both screens.
+    private fun open(path: String, pin: String?, token: String?, observed: (String) -> Unit = {}): HttpsURLConnection {
+        val trust = object : X509TrustManager {
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, type: String) { throw CertificateException() }
+            override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) {
+                val actual = MessageDigest.getInstance("SHA-256").digest(chain.first().encoded)
+                    .joinToString("") { "%02X".format(it) }
+                if (pin != null && actual != pin) throw CertificateException("TV identity changed")
+                observed(actual)
+            }
+        }
+        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+        return (URL("$base/$path").openConnection() as HttpsURLConnection).apply {
+            sslSocketFactory = tls.socketFactory
+            // The certificate pin authenticates the TV even after its network address changes.
+            hostnameVerifier = HostnameVerifier { _, session -> session.peerCertificates.isNotEmpty() }
+            instanceFollowRedirects = false
+            connectTimeout = 5000
+            readTimeout = 8000
+            if (token != null) {
+                require(!pin.isNullOrBlank())
+                setRequestProperty("Authorization","Bearer $token")
+            }
+        }
+    }
+
+    val endpointKey get() = "$host:$port|${name.lowercase()}"
+
+    // Never send an old installation's credentials while checking an NSD advertisement.
+    fun advertisedIdIsLive(): Boolean {
+        val connection = open("status", null, null)
+        return try {
+            connection.connectTimeout = 2500
+            connection.readTimeout = 3000
+            connection.inputStream.bufferedReader().use { JSONObject(it.readText()).getString("id") == id }
+        } finally { connection.disconnect() }
+    }
+
+    fun authorized(path: String): HttpsURLConnection {
+        val key = checkNotNull(credentials) { "Pair this device first." }
+        return open(path,key.getString("pin"),key.getString("token"))
+    }
+
+    data class Challenge(val ticket: String, val pin: String)
+
+    private fun pairRequest(path: String, data: JSONObject, pin: String?, seen: (String) -> Unit = {}): JSONObject {
+        val conn = open("pair/$path", pin, null, seen)
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type","application/json")
+            val bytes = data.put("id",id).toString().toByteArray()
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
+            val result = conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            check(result.optBoolean("ok")) { result.optString("error","Pairing failed") }
+            return result
+        } finally { conn.disconnect() }
+    }
+
+    fun begin(): Challenge {
+        var pin = ""
+        val label = "Android " + android.os.Build.MODEL
+        val result = pairRequest("start", JSONObject().put("name",label), null) { pin = it }
+        check(pin.isNotEmpty())
+        return Challenge(result.getString("ticket"),pin)
+    }
+
+    fun finish(challenge: Challenge, code: String) {
+        val result = pairRequest("finish", JSONObject().put("ticket",challenge.ticket).put("code",code),challenge.pin)
+        val data = JSONObject().put("token",result.getString("token")).put("pin",challenge.pin)
+        check(prefs.edit().putString(id,data.toString()).commit()) { "Could not save pairing." }
+    }
 
     fun seek(media: String, position: Long) {
-        val conn = URL("$base/seek").openConnection() as HttpURLConnection
+        val conn = authorized("seek")
         try {
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 4000
@@ -98,13 +180,15 @@ data class Tv(val id: String, val name: String, val host: String, val port: Int,
     }
 
     internal fun status(): Playback {
-        val connection = URL("$base/status").openConnection() as HttpURLConnection
+        if (credentials == null) return Playback("Pair this device to stream",needsPairing = true)
+        val connection = authorized("status")
         return try {
             connection.connectTimeout = 3000
             connection.readTimeout = 5000
             connection.instanceFollowRedirects = false
             val data = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
             check(data.getString("id") == id)
+            if (data.optString("state") == "locked") return Playback("Access removed. Pair again to stream.",needsPairing = true)
             val title = data.optString("title")
             val caption = when (data.getString("state")) {
                 "buffering" -> "Buffering · $title"
@@ -115,7 +199,7 @@ data class Tv(val id: String, val name: String, val host: String, val port: Int,
             }
             Playback(caption, data.optString("media"), data.optLong("positionMs"),
                 data.optLong("durationMs"), data.optBoolean("seekable"),
-                data.has("progressAccess") && !data.optBoolean("progressAccess"))
+                data.has("progressAccess") && !data.optBoolean("progressAccess"), authorized = true)
         } finally {
             connection.disconnect()
         }
@@ -152,11 +236,15 @@ class MainActivity : ComponentActivity() {
                         val id = info.attributes["id"]?.decodeToString()
                         val name = info.attributes["name"]?.decodeToString() ?: info.serviceName
                         if (host != null && info.port > 0) {
-                            val tv = Tv(id ?: "legacy-$host:${info.port}", name, host, info.port, service.serviceName)
-                            // An update can leave the old advertisement cached at the same endpoint.
-                            val existing = found.firstOrNull { it.host == host && it.port == tv.port }
-                            if (existing == null || id != null || existing.id == tv.id) {
-                                if (existing != null && existing.id != tv.id) found.remove(existing)
+                            val tv = Tv(id ?: "legacy-$host:${info.port}", name, host, info.port, service.serviceName, getSharedPreferences("controllers",Context.MODE_PRIVATE))
+                            lifecycleScope.launch {
+                                val live = id == null || withContext(Dispatchers.IO) {
+                                    runCatching { tv.advertisedIdIsLive() }.getOrDefault(false)
+                                }
+                                if (!live || services[service.serviceName] !== service) return@launch
+                                val previous = found.firstOrNull { it.host == host && it.port == tv.port }
+                                if (id == null && previous != null && previous.id != tv.id) return@launch
+                                if (previous != null && previous.id != tv.id) found.remove(previous)
                                 val index = found.indexOfFirst { it.id == tv.id }
                                 if (index < 0) found.add(tv) else found[index] = tv
                             }
@@ -245,6 +333,20 @@ private class TvSession(val id: String, private val prefs: android.content.Share
         }
     }
 
+    fun rememberEndpoint(tv: Tv) {
+        val key = "receiver." + tv.endpointKey
+        val previous = prefs.getString(key,null)
+        if (previous == id) return
+        if (previous != null) {
+            val old = runCatching {
+                val links = JSONArray(prefs.getString("history.$previous","[]") ?: "[]")
+                List(links.length()) { links.getString(it) }
+            }.getOrDefault(emptyList())
+            if (old.isNotEmpty()) saveHistory((history + old).distinct().take(100))
+        }
+        prefs.edit { putString(key,id) }
+    }
+
     fun saveHistory(links: List<String>) {
         history = links
         prefs.edit { putString(historyKey, JSONArray(links).toString()) }
@@ -256,6 +358,11 @@ private class TvSession(val id: String, private val prefs: android.content.Share
  val prefs = remember { ctx.getSharedPreferences("playback", Context.MODE_PRIVATE) }
  val sessions = remember { mutableMapOf<String, TvSession>() }
  var selectedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+ var selectedEndpoint by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+ val replacement = tvs.firstOrNull { it.endpointKey == selectedEndpoint }
+ LaunchedEffect(replacement, selectedId) {
+  if (replacement != null && tvs.none { it.id == selectedId }) selectedId = replacement.id
+ }
  val selected = tvs.firstOrNull { it.id == selectedId }
  val session = sessions.getOrPut(selectedId) {
   TvSession(selectedId, prefs, selected?.let { "legacy-${it.host}:${it.port}" })
@@ -277,10 +384,14 @@ private class TvSession(val id: String, private val prefs: android.content.Share
    return@LaunchedEffect
   }
   (ctx as ComponentActivity).lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-   if (session.playback.media.isEmpty()) session.playback = Playback("Checking playback…")
+   if (!session.playback.authorized && !session.playback.needsPairing) session.playback = Playback("Checking playback…")
    while (isActive) {
     val snapshot = withContext(Dispatchers.IO) {
-     runCatching { tv.status() }.getOrDefault(Playback("Playback status unavailable"))
+     runCatching { tv.status() }.getOrElse { Playback("Cannot connect. Check the TV receiver and Wi-Fi.") }
+    }
+    if (snapshot.authorized) {
+     selectedEndpoint = tv.endpointKey
+     session.rememberEndpoint(tv)
     }
     if (!session.seeking) session.playback = snapshot
     delay(if (snapshot.media.isEmpty()) 3000L else 1000L)
@@ -316,7 +427,7 @@ private class TvSession(val id: String, private val prefs: android.content.Share
        }
       }
       val endpoint = if (link == null) "subtitle" else "play"
-      val conn = URL("${t.base}/$endpoint").openConnection() as HttpURLConnection
+      val conn = t.authorized(endpoint)
       try {
       conn.requestMethod="POST";conn.doOutput=true;conn.connectTimeout=15000;conn.readTimeout=30000
       if (bytes == null) {
@@ -373,10 +484,11 @@ private class TvSession(val id: String, private val prefs: android.content.Share
  MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
   var remoteTarget by remember { mutableStateOf<Tv?>(null) }
   val target = remoteTarget
-  if (target != null) {
+  if (target != null && session.playback.authorized) {
    RemoteScreen(ctx as ComponentActivity, selected?.takeIf { it.id == target.id } ?: target) { remoteTarget = null }
    return@MaterialTheme
   }
+  LaunchedEffect(session.playback.authorized) { if (!session.playback.authorized) remoteTarget = null }
   if (confirmClear) {
    AlertDialog(
     onDismissRequest = { confirmClear = false },
@@ -410,7 +522,7 @@ private class TvSession(val id: String, private val prefs: android.content.Share
       },
       modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Dark mode" }
      )
-     if (selected != null) RemoteToggle(false) { remoteTarget = selected }
+     if (selected != null && session.playback.authorized) RemoteToggle(false) { remoteTarget = selected }
     }
    )
   }) { pad ->
@@ -426,7 +538,7 @@ private class TvSession(val id: String, private val prefs: android.content.Share
     val tv = tvs[index]
     val active = tv.id == selectedId
     OutlinedCard(
-     onClick = { selectedId = tv.id },
+     onClick = { selectedEndpoint = tv.endpointKey; selectedId = tv.id },
      modifier = Modifier.fillMaxWidth(),
      colors = CardDefaults.outlinedCardColors(
       containerColor = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
@@ -438,7 +550,7 @@ private class TvSession(val id: String, private val prefs: android.content.Share
       Column(Modifier.weight(1f)) {
        Text(tv.name, style = MaterialTheme.typography.titleSmall)
        Text(tv.host, style = MaterialTheme.typography.bodySmall)
-       if (active) Text(session.playback.caption, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+       if (active && session.playback.authorized) Text(session.playback.caption, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
       }
      }
     }
@@ -448,6 +560,13 @@ private class TvSession(val id: String, private val prefs: android.content.Share
    }
 
 
+   if (selected != null && !session.playback.authorized) {
+    item(key = "pair-" + selected.id) {
+     if (session.playback.needsPairing) PairController(selected) { session.refresh++ }
+     else Text(session.playback.caption)
+    }
+    return@LazyColumn
+   }
    item { OutlinedTextField(url,{url=it},label={Text("Video URL")},modifier=Modifier.fillMaxWidth(),minLines=2)
     OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text(srtName)} }
    item {
@@ -514,7 +633,7 @@ private class TvSession(val id: String, private val prefs: android.content.Share
     scope.launch {
      message = withContext(Dispatchers.IO) {
       runCatching {
-       val connection = URL("${t.base}/control").openConnection() as HttpURLConnection
+       val connection = t.authorized("control")
        try {
         connection.connectTimeout = 5000
         connection.readTimeout = 7000
@@ -642,6 +761,56 @@ private fun PlaybackIcon(action: String) {
                 drawRect(tint, Offset(14 * unit, 5 * unit), bar)
             }
             "stop" -> drawRect(tint, Offset(5 * unit, 5 * unit), Size(14 * unit, 14 * unit))
+        }
+    }
+}
+
+@Composable
+private fun PairController(tv: Tv, refresh: () -> Unit) {
+    var pending by remember(tv) { mutableStateOf<Tv.Challenge?>(null) }
+    var code by remember(tv) { mutableStateOf("") }
+    var busy by remember(tv) { mutableStateOf(false) }
+    var feedback by remember(tv) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun request(challenge: Tv.Challenge?) {
+        busy = true
+        feedback = ""
+        scope.launch {
+            try {
+                if (challenge == null) {
+                    pending = withContext(Dispatchers.IO) { tv.begin() }
+                    code = ""
+                } else {
+                    withContext(Dispatchers.IO) { tv.finish(challenge,code) }
+                    pending = null
+                    refresh()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                feedback = if (e is IllegalStateException) e.message.orEmpty()
+                    else "Check that Stream Controller 1.6 or later is running on this TV."
+            } finally { busy = false }
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Pair with " + tv.name, style = MaterialTheme.typography.titleLarge)
+            val challenge = pending
+            if (challenge == null) {
+                Text("Open Stream Controller on the TV, then request a one-time code.")
+            } else {
+                Text("Check that the TV shows " + challenge.pin.take(8) + " before entering its code.")
+                OutlinedTextField(code, { code = it.filter { c -> c in '0'..'9' }.take(6) },
+                    label = { Text("Six-digit TV code") }, singleLine = true, enabled = !busy,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                Button(onClick = { request(challenge) }, enabled = !busy && code.length == 6) { Text("Confirm") }
+            }
+            if (feedback.isNotBlank()) Text(feedback, color = MaterialTheme.colorScheme.error)
+            OutlinedButton(onClick = { request(null) }, enabled = !busy) {
+                Text(if (challenge == null) "Pair device" else "New code")
+            }
         }
     }
 }

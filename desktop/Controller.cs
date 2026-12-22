@@ -107,7 +107,21 @@ namespace StreamDesktop {
             Btn("Find").Click += async (s,e) => await Find();
             Btn("Add").Click += async (s,e) => await Add();
             Address.KeyDown += async (s,e) => { if (e.Key == System.Windows.Input.Key.Enter) await Add(); };
-            Link.TextChanged += (s,e) => { if (selected != null) selected.Draft = Link.Text; };
+            var clearLink = Btn("ClearLink");
+            Link.PreviewMouseLeftButtonDown += (s,e) => {
+                if (e.ClickCount < 2) return;
+                e.Handled = true;
+                Link.Focus();
+                Link.SelectAll();
+            };
+            Link.TextChanged += (s,e) => {
+                if (selected != null) selected.Draft = Link.Text;
+                clearLink.Visibility = Link.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            };
+            clearLink.Click += (s,e) => {
+                Link.Clear();
+                Link.Focus();
+            };
             Btn("Send").Click += async (s,e) => await Start(false);
             Btn("Paste").Click += async (s,e) => await Start(true);
             Btn("Choose").Click += (s,e) => {
@@ -136,7 +150,7 @@ namespace StreamDesktop {
                 finally { checking = false; }
             };
             if (!test) window.Loaded += async (s,e) => {
-                Select(tvs.FirstOrDefault());
+                Select(VisibleTvs().FirstOrDefault());
                 timer.Start();
                 await Find();
             };
@@ -171,31 +185,73 @@ namespace StreamDesktop {
             finally { Btn("Add").IsEnabled = true; }
         }
 
+        // Reinstalling the receiver changes its ID and certificate. Keep credentials
+        // keyed by ID and use the name/address match only to reconcile the display.
+        static bool SameEndpoint(Television a, Television b) {
+            return a.Address == b.Address && String.Equals(a.Name,b.Name,StringComparison.OrdinalIgnoreCase);
+        }
+
+        IEnumerable<Television> VisibleTvs() {
+            return tvs.GroupBy(t => t.Address + "|" + t.Name,StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.LastOrDefault(t => t.Current != null) ?? group.Last());
+        }
+
+        bool Reconcile(Television live) {
+            if (live.Current == null || !tvs.Contains(live)) return false;
+            var stale = tvs.Where(t => t != live && !t.Busy && SameEndpoint(t,live)).ToList();
+            if (stale.Count == 0) return false;
+            bool switchSelection = stale.Contains(selected);
+            foreach (var old in stale) {
+                old.Revision++;
+                old.Current = null;
+            }
+            // Wait for authenticated status before retiring the previous installation.
+            if (Paired(live) && !String.IsNullOrEmpty(live.Token)) {
+                live.History = live.History.Concat(stale.SelectMany(t => t.History))
+                    .Distinct().Take(100).ToList();
+                foreach (var old in stale) tvs.Remove(old);
+                if (live == selected) History();
+            }
+            if (switchSelection) Select(live);
+            return !tvs.Contains(stale[0]);
+        }
+
         async Task Connect(string ip, bool manual) {
             try {
                 var info = await Receiver.Read(ip);
                 var tv = tvs.FirstOrDefault(t => t.Id == info.id);
                 if (tv == null) { tv = new Television { Id = info.id }; tvs.Add(tv); }
+                if (!String.IsNullOrEmpty(tv.Token)) {
+                    if (tv.Pin != info.Peer) throw new InvalidDataException("TV certificate changed. Check the selected TV.");
+                    info = await Receiver.Read(ip,tv);
+                }
+                if (!tvs.Contains(tv) || info.id != tv.Id) return;
                 tv.Name = info.name; tv.Address = ip; tv.Current = info;
+                Reconcile(tv);
                 Save();
                 if (manual || selected == null) Select(tv);
                 else { Devices(); Details(); }
                 Label("SearchInfo").Text = "";
-                if (manual) { Address.Clear(); Label("ConnectionInfo").Text = "Connected to " + tv.Name; }
+                if (manual) { Address.Clear(); Label("ConnectionInfo").Text = (Paired(tv) ? "Connected to " : "Found ") + tv.Name; }
             } catch (Exception ex) {
                 if (manual) Label("ConnectionInfo").Text = "Cannot connect. Check the IP and receiver. " + ex.Message;
             }
         }
 
         async Task Check(Television tv) {
-            if (tv.Busy) return;
+            if (tv.Busy || !tvs.Contains(tv)) return;
             int revision = ++tv.Revision;
             string ip = tv.Address;
             Status info = null;
-            try { info = await Receiver.Read(ip); } catch (Exception) { }
+            try { info = await Receiver.Read(ip,tv); } catch (Exception) { }
             if (tv.Address != ip || tv.Busy || tv.Revision != revision) return;
             bool previous = tv.Current != null;
             tv.Current = info != null && info.id == tv.Id ? info : null;
+            if (tv.Current != null && !previous) {
+                if (Reconcile(tv)) Save();
+            } else if (previous && tv.Current == null && tv == selected) {
+                await Connect(ip,false);
+            }
             if (previous != (tv.Current != null)) Devices();
             if (tv == selected) Details();
         }
@@ -248,6 +304,11 @@ namespace StreamDesktop {
                 input.Focus();
             };
             InitMouse();
+            Btn("PairRequest").Click += async (s,e) => await PairController(false);
+            Btn("PairSubmit").Click += async (s,e) => await PairController(true);
+            Get<TextBox>("StreamCode").KeyDown += async (s,e) => {
+                if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; await PairController(true); }
+            };
             pad.PreviewKeyDown += (s,e) => {
                 if (input.IsKeyboardFocusWithin) {
                     if (e.Key == System.Windows.Input.Key.Enter) {
@@ -363,11 +424,15 @@ namespace StreamDesktop {
         }
 
         void Select(Television tv) {
+            if (selected != tv) {
+                streamChallenge = null;
+                Get<TextBox>("StreamCode").Clear();
+            }
             bool reconnect = RemoteVisible && tv != selected;
             if (reconnect) ReleaseRemote();
             selected = tv;
             Get<CheckBox>("ToggleRemote").IsEnabled = tv != null;
-            if (reconnect) OpenRemote(false);
+            if (reconnect && Paired(tv)) OpenRemote(false); else if (reconnect) HideRemote();
             Link.Text = tv == null ? "" : tv.Draft;
             Get<ScrollViewer>("Scroll").ScrollToHome();
             Devices(); Details(); History();
@@ -379,7 +444,7 @@ namespace StreamDesktop {
         void Devices() {
             var panel = Get<StackPanel>("Devices");
             panel.Children.Clear();
-            foreach (var tv in tvs) {
+            foreach (var tv in VisibleTvs()) {
                 var content = new StackPanel();
                 content.Children.Add(new TextBlock { Text = tv.Name, Foreground = Brushes.White, FontSize = 15, TextWrapping = TextWrapping.Wrap });
                 content.Children.Add(new TextBlock { Text = tv.Address + (tv.Current == null ? "   Offline" : "   Online"),
@@ -420,15 +485,28 @@ namespace StreamDesktop {
             }
             if (!visible) return;
             timeBar.IsEnabled = s.seekable && !tv.Busy;
-            timeBar.ToolTip = s.seekable ? "Click or drag to seek" : "Seeking unavailable";
+            if (!timeBar.IsEnabled) Get<Border>("HoverTime").Visibility = Visibility.Collapsed;
             timeBar.Maximum = s.durationMs;
             timeBar.Value = s.positionMs;
             ShowTimes();
         }
 
+        double PositionAt(double x) {
+            double fraction = (x - 7) / Math.Max(1,timeBar.ActualWidth - 14);
+            return Math.Max(0,Math.Min(1,fraction)) * timeBar.Maximum;
+        }
+
+        void ShowHoverTime(double x) {
+            var bubble = Get<Border>("HoverTime");
+            Label("HoverStamp").Text = Clock((long)PositionAt(x));
+            bubble.Visibility = Visibility.Visible;
+            bubble.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            double width = bubble.DesiredSize.Width;
+            Canvas.SetLeft(bubble,Math.Max(0,Math.Min(x - width / 2,timeBar.ActualWidth - width)));
+        }
+
         void PreviewSeek(double x) {
-            double fraction = (x - 6) / Math.Max(1,timeBar.ActualWidth - 12);
-            timeBar.Value = Math.Max(0,Math.Min(1,fraction)) * timeBar.Maximum;
+            timeBar.Value = PositionAt(x);
             ShowTimes();
         }
 
@@ -443,7 +521,9 @@ namespace StreamDesktop {
                 dragMedia = selected.Current.media;
                 PreviewSeek(e.GetPosition(timeBar).X);
             };
+            timeBar.MouseLeave += (s,e) => Get<Border>("HoverTime").Visibility = Visibility.Collapsed;
             timeBar.PreviewMouseMove += (s,e) => {
+                if (timeBar.IsMouseOver) ShowHoverTime(e.GetPosition(timeBar).X);
                 if (dragTv != null && timeBar.IsMouseCaptured) PreviewSeek(e.GetPosition(timeBar).X);
             };
             timeBar.PreviewMouseLeftButtonUp += async (s,e) => {
@@ -488,10 +568,61 @@ namespace StreamDesktop {
             await Check(tv);
         }
 
+        Status streamChallenge;
+        static bool Paired(Television tv) {
+            return tv != null && tv.Current != null && tv.Current.state != "locked";
+        }
+
+        async Task PairController(bool finish) {
+            var tv = selected;
+            if (tv == null || tv.Busy || Paired(tv)) return;
+            var code = Get<TextBox>("StreamCode");
+            tv.Busy = true;
+            tv.Revision++;
+            tv.Feedback = "";
+            Details();
+            try {
+                if (!finish) {
+                    var challenge = await Receiver.BeginPair(tv);
+                    if (selected == tv) {
+                        streamChallenge = challenge;
+                        code.Clear();
+                    }
+                } else if (streamChallenge != null) {
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(code.Text,"^[0-9]{6}$"))
+                        throw new ArgumentException("Enter the six digits shown on the TV.");
+                    await Receiver.FinishPair(tv, streamChallenge, code.Text);
+                    if (selected == tv) { streamChallenge = null; code.Clear(); }
+                    tv.Current = null;
+                    Store.Save(tvs);
+                    tv.Feedback = "Device paired";
+                }
+            } catch (Exception ex) {
+                tv.Feedback = ex.Message;
+            } finally { tv.Busy = false; }
+            await Check(tv);
+            if (tv == selected && streamChallenge != null) { code.Focus(); code.SelectAll(); }
+        }
+
         void Details() {
             var tv = selected;
             ShowTimeline(tv);
-            bool ready = tv != null && !tv.Busy && tv.Current != null;
+            bool locked = tv != null && tv.Current != null && tv.Current.state == "locked";
+            bool ready = Paired(tv) && !tv.Busy;
+            Get<Border>("ControllerPair").Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+            Get<Border>("ControllerPair").IsEnabled = locked && !tv.Busy;
+            Get<Border>("PlaybackCard").Visibility = Get<Border>("HistoryCard").Visibility =
+                Get<Border>("VideoCard").Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
+            Get<CheckBox>("ToggleRemote").IsEnabled = Paired(tv);
+            if (locked && RemoteVisible) HideRemote();
+            if (locked && tv.Feedback == "Device paired") tv.Feedback = "Access removed on the TV.";
+            Label("PairHint").Text = (streamChallenge == null ?
+                "Open Stream Controller on the TV, then request a one-time code." :
+                "Check that the TV shows " + streamChallenge.Peer.Substring(0,8) + " before entering its six-digit code.") +
+                (locked && !String.IsNullOrEmpty(tv.Feedback) ? "\n" + tv.Feedback : "");
+            Btn("PairRequest").Content = streamChallenge == null ? "Pair device" : "New code";
+            Btn("PairSubmit").Visibility = Get<TextBox>("StreamCode").Visibility =
+                streamChallenge == null ? Visibility.Collapsed : Visibility.Visible;
             foreach (var name in new [] { "Play","Pause","Stop","Send","Paste","Attach" }) Btn(name).IsEnabled = ready;
             Link.IsEnabled = Btn("Choose").IsEnabled = tv != null && !tv.Busy;
             Btn("Detach").Visibility = tv == null || tv.Subtitle == null ? Visibility.Collapsed : Visibility.Visible;
@@ -522,7 +653,7 @@ namespace StreamDesktop {
         }
 
         async Task Command(Television tv, string action, string link, string file, bool resume, string control = null) {
-            if (tv == null || tv.Busy) return;
+            if (!Paired(tv) || tv.Busy) return;
             tv.Revision++; tv.Busy = true; tv.Feedback = "Sending…"; Details();
             try {
                 tv.Feedback = await Receiver.Send(tv, action, link, file, resume, control);
@@ -568,6 +699,14 @@ namespace StreamDesktop {
         int Verify(string path) {
             tvs.Add(new Television { Id="one", Name="Living room", Address="192.168.1.24", Current=new Status { state="playing", title="Coastline.mp4", media="preview", positionMs=1325000, durationMs=5870000, seekable=true } });
             tvs.Add(new Television { Id="two", Name="Bedroom", Address="192.168.1.26", Current=new Status { state="paused", title="Studio.mp4" } });
+            var oldInstall = new Television { Id="old", Name=tvs[0].Name, Address=tvs[0].Address, Token="expired" };
+            oldInstall.Remember("https://example.org/Coastline.mp4");
+            tvs.Insert(0,oldInstall);
+            var live = tvs[1];
+            if (VisibleTvs().Count() != 2 || VisibleTvs().First() != live || Reconcile(live) || live.Token != null) return 11;
+            live.Token = "new";
+            if (!Reconcile(live) || tvs.Count != 2 || live.History.Count != 1 || live.Token != "new") return 12;
+            live.Token = null;
             tvs[0].Remember("https://example.org/Coastline.mp4");
             tvs[0].Remember("https://example.org/Coastline.mp4");
             Select(tvs[0]); Link.Text = "https://example.org/Coastline.mp4";
@@ -579,10 +718,19 @@ namespace StreamDesktop {
             Get<CheckBox>("ToggleRemote").IsChecked = true;
             RemoteState("Connected to Living room",true,false,false);
             Render(path);
+            double beforeHover = timeBar.Value;
+            ShowHoverTime(timeBar.ActualWidth / 2);
+            if (Label("HoverStamp").Text != "48:55" || timeBar.Value != beforeHover) return 7;
+            ShowHoverTime(timeBar.ActualWidth);
+            if (Label("HoverStamp").Text != "1:37:50" || timeBar.Value != beforeHover) return 8;
+            Get<Border>("HoverTime").Visibility = Visibility.Collapsed;
             Get<CheckBox>("ThemeSwitch").IsChecked = !dark;
             if (dark || selected != tvs[0] || Link.Text != tvs[0].History.Single()) return 5;
             Render(Path.ChangeExtension(path, "light.png"));
             Get<CheckBox>("ThemeSwitch").IsChecked = !dark;
+            if (Btn("ClearLink").Visibility != Visibility.Visible) return 9;
+            Btn("ClearLink").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (Link.Text != "" || selected.Draft != "" || Btn("ClearLink").Visibility != Visibility.Collapsed) return 10;
             return dark ? 0 : 6;
         }
 

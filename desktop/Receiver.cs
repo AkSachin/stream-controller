@@ -19,10 +19,12 @@ namespace StreamDesktop {
         public bool seekable;
         public bool? progressAccess;
         public bool ok;
-        public string error, message;
+        public string error, message, ticket, token;
+        [ScriptIgnore] public string Peer;
         public string Caption {
             get {
                 switch (state) {
+                    case "locked": return "Pair this device to control playback.";
                     case "buffering": return "Buffering  ·  " + title;
                     case "playing": return "Now playing  ·  " + title;
                     case "paused": return "Paused  ·  " + title;
@@ -34,7 +36,7 @@ namespace StreamDesktop {
     }
 
     public class Television {
-        public string Id, Name, Address;
+        public string Id, Name, Address, Pin, Token;
         public List<string> History = new List<string>();
         [ScriptIgnore] public string Draft = "", Subtitle, Feedback = "";
         [ScriptIgnore] public Status Current;
@@ -66,32 +68,89 @@ namespace StreamDesktop {
     }
 
     public static class Receiver {
-        static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
-            UseProxy = false, AllowAutoRedirect = false
-        }) { Timeout = TimeSpan.FromSeconds(35), MaxResponseContentBufferSize = 65536 };
+        // Standalone .NET Framework applications can otherwise default to legacy TLS.
+        static Receiver() { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; }
 
-        static async Task<Status> Request(string ip, string endpoint, HttpContent body) {
-            var url = "http://" + IPAddress.Parse(ip) + ":8765/" + endpoint;
-            using (var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, url))
-            using (var timeout = new System.Threading.CancellationTokenSource(body == null ? 3500 : 35000)) {
-                request.Content = body;
-                using (var response = await Client.SendAsync(request, timeout.Token)) {
-                    response.EnsureSuccessStatusCode();
-                    var result = new JavaScriptSerializer().Deserialize<Status>(await response.Content.ReadAsStringAsync());
+        static string Fingerprint(byte[] data) {
+            using (var hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(data)).Replace("-","");
+        }
+
+        static async Task<Status> Request(string ip, string endpoint, HttpContent body, Television tv = null,
+                                          string expected = null) {
+            string pin = expected ?? (tv == null ? null : tv.Pin);
+            string token = tv == null ? null : tv.Token;
+            if (tv != null && (String.IsNullOrEmpty(pin) || String.IsNullOrEmpty(token))) {
+                if (body != null) throw new InvalidOperationException("Pair this device first.");
+                token = null;
+            }
+            var req = WebRequest.CreateHttp("https://" + IPAddress.Parse(ip) + ":8765/" + endpoint);
+            req.Proxy = null;
+            req.AllowAutoRedirect = false;
+            req.KeepAlive = false;
+            req.ServicePoint.Expect100Continue = false;
+            string peer = null;
+            req.ServerCertificateValidationCallback = (sender,cert,chain,errors) => {
+                if (cert == null) return false;
+                peer = Fingerprint(cert.GetRawCertData());
+                return pin == null || peer == pin;
+            };
+            if (token != null) req.Headers[HttpRequestHeader.Authorization] = "Bearer " + token;
+            using (body)
+            using (var timeout = new System.Threading.CancellationTokenSource(body == null ? 5000 : 35000))
+            using (timeout.Token.Register(req.Abort)) {
+                if (body != null) {
+                    req.Method = "POST";
+                    req.ContentType = body.Headers.ContentType.ToString();
+                    var bytes = await body.ReadAsByteArrayAsync();
+                    req.ContentLength = bytes.Length;
+                    using (var output = await req.GetRequestStreamAsync())
+                        await output.WriteAsync(bytes,0,bytes.Length,timeout.Token);
+                }
+                using (var response = await req.GetResponseAsync())
+                using (var input = response.GetResponseStream()) {
+                    var buffer = new byte[65537];
+                    int length = 0, count;
+                    while ((count = await input.ReadAsync(buffer,length,buffer.Length-length,timeout.Token)) > 0) {
+                        length += count;
+                        if (length == buffer.Length) throw new InvalidDataException("Invalid TV response.");
+                    }
+                    var result = new JavaScriptSerializer().Deserialize<Status>(Encoding.UTF8.GetString(buffer,0,length));
                     if (body == null) {
                         if (String.IsNullOrWhiteSpace(result.id) || String.IsNullOrWhiteSpace(result.name))
-                            throw new InvalidDataException("Update the TV receiver to use desktop control.");
+                            throw new InvalidDataException("Update your TV receiver.");
+                        if (token == null) result.state = "locked";
                     } else if (!result.ok) throw new InvalidDataException(result.error ?? "Command rejected.");
+                    result.Peer = peer;
                     return result;
                 }
             }
         }
 
-        public static Task<Status> Seek(Television tv, string media, long positionMs) {
-            return Request(tv.Address, "seek", Json(new { id = tv.Id, media, positionMs }));
+        public static async Task<Status> BeginPair(Television tv) {
+            string mouse = await Task.Run(() => {
+                using (var identity = TvRemote.Identity(false)) return Fingerprint(identity.RawData);
+            });
+            var result = await Request(tv.Address, "pair/start", Json(new {
+                id = tv.Id, name = "Windows " + Environment.MachineName, mouse
+            }));
+            if (String.IsNullOrEmpty(result.Peer) || String.IsNullOrEmpty(result.ticket))
+                throw new InvalidDataException("Invalid pairing response.");
+            return result;
         }
 
-        public static Task<Status> Read(string ip) { return Request(ip, "status", null); }
+        public static async Task FinishPair(Television tv, Status challenge, string code) {
+            var result = await Request(tv.Address, "pair/finish",
+                Json(new { id = tv.Id, ticket = challenge.ticket, code }), null, challenge.Peer);
+            if (String.IsNullOrEmpty(result.token)) throw new InvalidDataException("Missing pairing token.");
+            tv.Pin = challenge.Peer;
+            tv.Token = result.token;
+        }
+
+        public static Task<Status> Seek(Television tv, string media, long positionMs) {
+            return Request(tv.Address, "seek", Json(new { id = tv.Id, media, positionMs }), tv);
+        }
+
+        public static Task<Status> Read(string ip, Television tv = null) { return Request(ip, "status", null, tv); }
         static StringContent Json(object value) {
             return new StringContent(new JavaScriptSerializer().Serialize(value), Encoding.UTF8, "application/json");
         }
@@ -101,9 +160,9 @@ namespace StreamDesktop {
                 (parsed.Scheme != "http" && parsed.Scheme != "https") || url.Any(Char.IsWhiteSpace)))
                 throw new ArgumentException("Enter an HTTP or HTTPS video link.");
             string ip = tv.Address;
-            if ((await Read(ip)).id != tv.Id) throw new InvalidOperationException("TV address changed. Find TVs again.");
+            if ((await Read(ip,tv)).id != tv.Id) throw new InvalidOperationException("TV address changed. Find TVs again.");
             if (action == "control") {
-                await Request(ip, action, Json(new { action = control }));
+                await Request(ip, action, Json(new { action = control }),tv);
                 return "Control sent.";
             }
             HttpContent payload;
@@ -124,7 +183,7 @@ namespace StreamDesktop {
                 form.Add(file, "\"subtitle\"", "\"subtitle.srt\"");
                 payload = form;
             }
-            var result = await Request(ip, action, payload);
+            var result = await Request(ip, action, payload,tv);
             if (url != null) tv.Remember(url);
             return result.message ?? "Request accepted.";
         }

@@ -3,6 +3,53 @@
  Width="1060" Height="800" MinWidth="810" MinHeight="540" WindowStartupLocation="CenterScreen"
  Background="{DynamicResource Page}" FontFamily="Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}" UseLayoutRounding="True">
  <Window.Resources>
+  <Style x:Key="ScrollPage" TargetType="RepeatButton">
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="ScrollBar">
+   <Style.Triggers>
+    <Trigger Property="Orientation" Value="Vertical">
+     <Setter Property="Width" Value="12"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="ScrollBar">
+        <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+         <Track.DecreaseRepeatButton>
+          <RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageUpCommand"/>
+         </Track.DecreaseRepeatButton>
+         <Track.Thumb>
+          <Thumb>
+           <Thumb.Template>
+            <ControlTemplate TargetType="Thumb">
+             <Grid Background="Transparent">
+              <Border Name="Grip" Width="5" CornerRadius="4" Background="{DynamicResource Muted}" Opacity=".48"/>
+             </Grid>
+             <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+               <Setter TargetName="Grip" Property="Width" Value="7"/>
+               <Setter TargetName="Grip" Property="Opacity" Value=".8"/>
+              </Trigger>
+              <Trigger Property="IsDragging" Value="True">
+               <Setter TargetName="Grip" Property="Opacity" Value="1"/>
+              </Trigger>
+             </ControlTemplate.Triggers>
+            </ControlTemplate>
+           </Thumb.Template>
+          </Thumb>
+         </Track.Thumb>
+         <Track.IncreaseRepeatButton>
+          <RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageDownCommand"/>
+         </Track.IncreaseRepeatButton>
+        </Track>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Trigger>
+   </Style.Triggers>
+  </Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="{DynamicResource ButtonInk}"/><Setter Property="Background" Value="{DynamicResource ButtonFill}"/>
    <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="15,10"/>
@@ -123,7 +170,18 @@
     <DockPanel Margin="0,6,0,14">
      <TextBlock Name="Status" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap">Choose a receiver from the sidebar.</TextBlock>
     </DockPanel>
-    <Border Style="{StaticResource Card}">
+    <Border Name="ControllerPair" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0,0,0,14">
+     <StackPanel>
+      <TextBlock Style="{StaticResource Heading}" Text="Pair with this TV"/>
+      <TextBlock Name="PairHint" Margin="0,8,0,12" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+      <WrapPanel>
+       <TextBox Name="StreamCode" MaxLength="6" Width="120" Visibility="Collapsed" Margin="0,0,8,0" AutomationProperties.Name="Six-digit code"/>
+       <Button Name="PairSubmit" Visibility="Collapsed" Margin="0,0,8,0">Confirm</Button>
+       <Button Name="PairRequest">Pair device</Button>
+      </WrapPanel>
+     </StackPanel>
+    </Border>
+    <Border Name="VideoCard" Style="{StaticResource Card}">
      <StackPanel>
       <TextBlock Style="{StaticResource Heading}" Text="Video URL"/>
       <DockPanel Margin="0,12,0,10">
@@ -133,7 +191,15 @@
          <Path Fill="{DynamicResource IconInk}" Data="M10,9 V19 L17,14 Z"/>
         </Canvas></Viewbox>
        </Button>
-       <TextBox Name="Link" ToolTip="HTTP or HTTPS video URL" AutomationProperties.Name="Video URL"/>
+       <Grid>
+        <TextBox Name="Link" Padding="10,9,38,9" ToolTip="HTTP or HTTPS video URL" AutomationProperties.Name="Video URL"/>
+        <Button Name="ClearLink" HorizontalAlignment="Right" Width="34" Margin="0,2,2,2" Padding="0"
+                Background="Transparent" Visibility="Collapsed" IsEnabled="{Binding IsEnabled, ElementName=Link}"
+                ToolTip="Clear video URL" AutomationProperties.Name="Clear video URL">
+         <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.8" StrokeStartLineCap="Round"
+               StrokeEndLineCap="Round" Data="M1,1 L12,12 M12,1 L1,12"/>
+        </Button>
+       </Grid>
       </DockPanel>
       <DockPanel Margin="0,0,0,12">
        <Button Name="Choose" DockPanel.Dock="Left" Padding="12,7">Choose SRT</Button>
@@ -143,7 +209,7 @@
       <Button Name="Send" Style="{StaticResource Accent}">▶   Play on TV</Button>
      </StackPanel>
     </Border>
-    <Border Style="{StaticResource Card}">
+    <Border Name="PlaybackCard" Style="{StaticResource Card}">
      <StackPanel>
       <DockPanel Margin="0,0,0,12">
        <Button Name="Attach" DockPanel.Dock="Right" Padding="10,7" FontSize="13" ToolTip="VLC reopens the stream and requests resume">Add SRT to current stream</Button>
@@ -179,6 +245,12 @@
          </ControlTemplate>
         </Slider.Template>
        </Slider>
+       <Canvas IsHitTestVisible="False">
+        <Border Name="HoverTime" Canvas.Top="-45" CornerRadius="5" Padding="8,3"
+                Background="{DynamicResource Ink}" Visibility="Collapsed">
+         <TextBlock Name="HoverStamp" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Page}"/>
+        </Border>
+       </Canvas>
        <DockPanel LastChildFill="False">
         <TextBlock Name="Elapsed" DockPanel.Dock="Left" Foreground="{DynamicResource Muted}" FontSize="13"/>
         <TextBlock Name="Remaining" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="13"/>
@@ -192,7 +264,7 @@
       <TextBlock Name="Message" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="13"/>
      </StackPanel>
     </Border>
-    <Border Style="{StaticResource Card}">
+    <Border Name="HistoryCard" Style="{StaticResource Card}">
      <StackPanel>
       <DockPanel>
        <Button Name="Clear" DockPanel.Dock="Right" Foreground="{DynamicResource Danger}" Padding="8,6" Background="Transparent">Clear history</Button>
