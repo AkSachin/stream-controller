@@ -6,10 +6,6 @@
 
 Send a video link from your Android phone or Windows PC to VLC on an Android TV or Google TV. The TV plays the video directly. You can put your phone down or close the PC app while it plays.
 
-> **TV installation · Downloader code `8232187`**
->
-> Enter this in **Downloader by AFTVnews** on the TV. Your TV will show a different, private code when you pair your phone or PC.
-
 [Install on TV](#1-install-on-your-tv) · [Get the controller](#2-install-a-controller) · [Pair](#3-pair-your-controller) · [Play a test video](#4-play-your-first-video) · [Troubleshooting](#troubleshooting)
 
 ## What you need
