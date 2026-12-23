@@ -120,9 +120,9 @@ class PointerService : AccessibilityService() {
         }
     }
 
-    internal fun command(owner: PointerServer, op: Int, u: Int, v: Int) {
+    internal fun command(owner: PointerServer, grant: ControllerAccess.Device, op: Int, u: Int, v: Int) {
         main.post {
-            if (owner !== server || !ReceiverService.running) return@post
+            if (owner !== server || !ReceiverService.running || !ControllerAccess.get(this).active(grant)) return@post
             if (!attached) {
                 val params = WindowManager.LayoutParams(-1, -1,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

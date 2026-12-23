@@ -13,12 +13,12 @@ Send a video link from your Android phone or Windows PC to VLC on an Android TV 
 | Device | Install |
 | --- | --- |
 | Android TV or Google TV | [VLC for Android](https://play.google.com/store/apps/details?id=org.videolan.vlc) **and** [Stream Controller Receiver](https://github.com/AkSachin/stream-controller/releases/latest/download/StreamController-tv.apk) |
-| Android phone | [Download the phone APK](https://github.com/AkSachin/stream-controller/releases/download/v1.6/StreamController-phone-1.6.apk) |
-| Windows 10 or 11 | [Download Windows Setup](https://github.com/AkSachin/stream-controller/releases/download/v1.6/StreamController-Windows-Setup-1.6.exe) |
+| Android phone | [Download the phone APK](https://github.com/AkSachin/stream-controller/releases/download/v1.6.2/StreamController-phone-1.6.apk) |
+| Windows 10 or 11 | [Download Windows Setup](https://github.com/AkSachin/stream-controller/releases/download/v1.6.2/StreamController-Windows-Setup-1.6.exe) |
 
 You need the TV and **one** controller. Both Android apps require Android 8.0 or later. Only the TV needs VLC. You can add more later. Connect them to the same trusted home network. A TV connected by Ethernet also works if the controller is on the same network.
 
-**Upgrading from v1.5 or earlier?** Update the TV and all controllers to [v1.6](https://github.com/AkSachin/stream-controller/releases/tag/v1.6) together. Install over the existing apps to keep your settings and history. Each controller now needs to pair for streaming.
+**[Release v1.6.2](https://github.com/AkSachin/stream-controller/releases/tag/v1.6.2)** updates the TV receiver only. Already using v1.6 on your phone or PC? Keep it and update the TV using the same Downloader code. Install over the existing receiver to keep your pairings. If you’re upgrading from v1.5 or earlier, update each controller to v1.6 as well and pair it with the TV.
 
 ## 1. Install on your TV
 
@@ -30,9 +30,9 @@ Use your physical TV remote for these steps.
 4. If Android blocks installation, select **Settings** and allow **Install unknown apps** for **Downloader**. Press **Back** and choose **Install**. If the prompt disappeared, open **Files** in Downloader and select the downloaded APK. You can turn the installation permission off again afterward.
 5. Select **Open**. If you already closed the installer, open **Stream Controller Receiver** from the TV’s Apps list.
 6. Select **Enable Play from Home**. Under **Display over other apps**, find **Stream Controller Receiver** and allow it. Press **Back** to return to the receiver, then select **Continue**. This lets it open VLC while you’re on the TV home screen.
-7. Look for the green **Receiver running** indicator. If the receiver is stopped, select **Start receiver**. Keep the app open for pairing. It starts automatically when the TV boots.
+7. Look for the green **Receiver running** indicator. If the receiver is stopped, select **Start receiver**. Keep the app open for pairing. In v1.6.2 you’ll also see **Pair device** beside **Stop receiver**. It starts automatically when the TV boots.
 
-| First launch | Ready to pair |
+| First launch | Receiver running (v1.6 shown) |
 | :---: | :---: |
 | ![TV setup showing Enable Play from Home](docs/screenshots/tv-setup.png) | ![Running receiver with an example TV name and IP address](docs/screenshots/tv.png) |
 
@@ -47,18 +47,18 @@ Download the [TV APK](https://github.com/AkSachin/stream-controller/releases/lat
 
 ### Android phone
 
-1. Open this page on your phone and tap [Download the phone APK](https://github.com/AkSachin/stream-controller/releases/download/v1.6/StreamController-phone-1.6.apk). The Downloader code above is for the TV only.
+1. Open this page on your phone and tap [Download the phone APK](https://github.com/AkSachin/stream-controller/releases/download/v1.6.2/StreamController-phone-1.6.apk). The Downloader code above is for the TV only.
 2. Open the download from your notifications or **Files → Downloads**. An APK is an Android app installer.
 3. If prompted, tap **Settings → Allow from this source** for the browser or file manager you used. Return to the installer and tap **Install → Open**. You can turn this permission off after installation.
 
 ### Windows PC
 
-1. Close any previous copy of Stream Controller. Download and run [Windows Setup](https://github.com/AkSachin/stream-controller/releases/download/v1.6/StreamController-Windows-Setup-1.6.exe).
+1. Close any previous copy of Stream Controller. Download and run [Windows Setup](https://github.com/AkSachin/stream-controller/releases/download/v1.6.2/StreamController-Windows-Setup-1.6.exe).
 2. Confirm the installation for your Windows account. Open **Start**, search for **Stream Controller** and launch it.
 
-The Windows packages are unsigned. If Windows reports an unknown publisher, check the download source and compare its SHA-256 hash with [SHA256SUMS.txt](https://github.com/AkSachin/stream-controller/releases/download/v1.6/SHA256SUMS.txt) before proceeding. The Windows controller requires .NET Framework 4.8.
+The Windows packages are unsigned. If Windows reports an unknown publisher, check the download source and compare its SHA-256 hash with [SHA256SUMS.txt](https://github.com/AkSachin/stream-controller/releases/download/v1.6.2/SHA256SUMS.txt) before proceeding. The Windows controller requires .NET Framework 4.8.
 
-Prefer another package? Choose the [Portable EXE](https://github.com/AkSachin/stream-controller/releases/download/v1.6/StreamController-Windows-Portable-1.6.exe) to run without installing, or use the [MSI](https://github.com/AkSachin/stream-controller/releases/download/v1.6/StreamController-Windows-1.6.msi) for Windows Installer.
+Prefer another package? Choose the [Portable EXE](https://github.com/AkSachin/stream-controller/releases/download/v1.6.2/StreamController-Windows-Portable-1.6.exe) to run without installing, or use the [MSI](https://github.com/AkSachin/stream-controller/releases/download/v1.6.2/StreamController-Windows-1.6.msi) for Windows Installer.
 
 ## 3. Pair your controller
 
@@ -70,7 +70,7 @@ Prefer another package? Choose the [Portable EXE](https://github.com/AkSachin/st
 | Optional six-character remote code | Enter it only when setting up the [TV remote](#use-the-tv-remote). |
 
 1. Leave **Stream Controller Receiver** visible on the TV. On your phone tap **Find TV**, or click **Find TVs** on Windows. Select the name shown on your TV. On Windows you can also type the TV’s IP address under **Connect by IP address** and click **Add**.
-2. Select **Pair device** on the controller. The TV opens a pairing request.
+2. On **TV receiver v1.6.2 or later**, first choose **Pair device** on the TV with its remote. Within two minutes, select **Pair device** on the controller. On earlier v1.6 receivers, start this step on the controller.
 3. Compare the **eight-character check** on both screens. If they match and you recognize the device, type the **six digits shown on your TV** into the controller and choose **Confirm**. The code expires after two minutes. Cancel unexpected requests.
 4. When you see **Video URL**, you’re paired. Repeat for each additional controller. You can now leave the TV app.
 
@@ -85,6 +85,12 @@ Prefer another package? Choose the [Portable EXE](https://github.com/AkSachin/st
 [View Windows in light mode](docs/screenshots/windows.light.png) · Screenshots use sample devices and playback data. Use the code and IP address from your own TV.
 
 **Remove access** from **Settings → Paired devices** on the TV. Select a device and confirm **Remove**, even when it’s offline. Streaming approvals have no expiry. Clearing app data or reinstalling can require a new code. Android TV manages its own remote pairing separately. Keep the receiver on your trusted home network and never forward its ports to the internet.
+
+### Local network access
+
+Receiver v1.6.2 binds playback (TCP 8765) and optional PC mouse control (TCP 8766) to the TV’s private IPv4 address on Wi-Fi or Ethernet. Connect controllers to the same subnet. Guest Wi-Fi, separate VLANs, VPNs and IPv6-only networks may prevent connections. Never forward these ports or expose the TV through a public proxy. Turn off wireless debugging when you finish development.
+
+Nearby devices can still discover the TV name and receiver ID. Playback information and commands require a valid pairing. Only share the code with your own controller. If a device is lost, revoke it from **Settings → Paired devices** and remove its Android TV remote pairing in the TV’s system settings.
 
 ## 4. Play your first video
 
@@ -107,7 +113,7 @@ Both controllers default to dark mode. Use the switch in the header to change th
 
 On your TV, open Stream Controller Receiver and select **Settings → VLC progress & resume → Open TV settings**. Grant notification access to **Stream Controller VLC progress**. Android grants broad access. The receiver uses it to query VLC media sessions and does not process notifications. Paired controllers can see VLC playback status and control playback.
 
-For videos with a known duration, the timeline above **Play**, **Pause**, and **Stop** shows elapsed time on the left and time remaining on the right. Click or drag to seek when VLC supports it. Live streams may have no timeline.
+For videos with a known duration, the timeline above **Play**, **Pause**, and **Stop** shows elapsed time on the left and time remaining on the right. Click or drag to seek when VLC supports it. Live streams may have no timeline. The TV pauses progress estimates when it detects buffering. For videos without an active audio track, this depends on VLC reporting the stall.
 
 The TV remembers positions across phone and Windows controllers. Paste a fresh URL ending in the same filename and extension to resume. Matching uses the decoded, case-sensitive filename and ignores the host, folders and query string. Unrelated files with identical names can share a position. Only positions recorded by the updated receiver are available for this feature.
 
@@ -146,7 +152,7 @@ Choose **Settings → PC mouse → Forget approved mouse PCs** on the receiver t
 | Symptom | What to check |
 | --- | --- |
 | Downloader code doesn’t work | Enter **8232187** in Downloader on the TV. Try the direct TV APK link above if the redirect fails. |
-| Pairing code expired or missing | Open the receiver on the TV, cancel any pending request and choose **New code** or **Pair device** on your controller. Check that all apps are v1.6. |
+| Pairing code expired or missing | Open the receiver, cancel any pending request and choose **Pair device** on the TV if available. Then choose **New code** or **Pair device** on your controller. |
 | No playback timeline | Enable **Settings → VLC progress & resume** in the receiver. Live streams can have no duration. |
 | Remote fails to reconnect | Update the controller, wake the TV and select **Retry**. If authentication fails, choose **Pair again** and enter the new code on that controller. |
 | TV missing from the list | Confirm the receiver is running. Avoid guest Wi-Fi or client isolation. Discovery uses mDNS (`_streamctl._tcp`, UDP 5353). On Windows you can enter the TV's IPv4 address manually. |
@@ -167,7 +173,7 @@ Install Android SDK 35 and use the bundled Gradle wrapper. The project specifies
 
 On macOS or Linux, run `./gradlew :phone:assembleDebug :tv:assembleDebug`. APKs are written to `phone/build/outputs/apk/debug/` and `tv/build/outputs/apk/debug/`.
 
-For distribution, use **Build → Generate Signed App Bundle or APK → APK** in Android Studio and sign each module with your own private key. Keep signing keys outside the repository. The v1.6 release uses the original development certificate for compatibility with existing installations.
+For distribution, use **Build → Generate Signed App Bundle or APK → APK** in Android Studio and sign each module with your own private key. Keep signing keys outside the repository. The v1.6.2 release uses the original development certificate for compatibility with existing installations.
 
 ### Windows desktop
 

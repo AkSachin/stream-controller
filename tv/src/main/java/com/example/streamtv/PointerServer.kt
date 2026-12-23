@@ -27,6 +27,7 @@ internal class PointerServer(private val service: PointerService) : Closeable {
 
     fun start() = thread(name = "TV mouse", isDaemon = true) {
         try {
+            val lan = ReceiverService.boundLan ?: return@thread
             val socket = context().serverSocketFactory.createServerSocket() as SSLServerSocket
             listener = socket
             socket.use {
@@ -34,12 +35,12 @@ internal class PointerServer(private val service: PointerService) : Closeable {
                 socket.reuseAddress = true
                 socket.enabledProtocols = arrayOf("TLSv1.2")
                 socket.needClientAuth = true
-                socket.bind(InetSocketAddress(8766))
+                socket.bind(InetSocketAddress(lan.address,8766))
                 while (!stopped) {
                     val client = socket.accept() as SSLSocket
                     current = client
                     try {
-                        client.use { if (!stopped) session(it) }
+                        client.use { if (!stopped && lan.accepts(it) && ReceiverNetwork.current(service) == lan) session(it) }
                     } catch (e: Exception) {
                         if (!stopped) android.util.Log.d("PCMouse", e.javaClass.simpleName)
                     } finally {
@@ -83,12 +84,12 @@ internal class PointerServer(private val service: PointerService) : Closeable {
             val op = input.readUnsignedByte()
             val x = input.readUnsignedShort()
             val y = input.readUnsignedShort()
-            if (!access.active(grant)) return
+            if (!access.active(grant) || !prefs.getBoolean(id, false)) return
             if (op !in 0..5) return
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - start >= 1000) { start = now; count = 0 }
             if (++count > 180) return
-            if (op != 0) service.command(this, op, x, y)
+            if (op != 0) service.command(this, grant, op, x, y)
             else status(0)
         }
     }
@@ -120,9 +121,11 @@ internal class PointerServer(private val service: PointerService) : Closeable {
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
             override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) { throw CertificateException() }
             override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String) {
-                // TLS proves possession. Unknown clients require foreground confirmation before any input.
-                if (chain.isEmpty() || (!prefs.getBoolean(hash(chain.first().encoded), false) &&
-                        !ReceiverService.screenVisible)) throw CertificateException("PC not approved")
+                val leaf = chain.firstOrNull() ?: throw CertificateException("Missing PC certificate")
+                val id = hash(leaf.encoded)
+                if (ControllerAccess.get(service).devices().none { it.mouse == id } ||
+                    (!prefs.getBoolean(id, false) && !ReceiverService.screenVisible))
+                    throw CertificateException("PC not approved")
             }
         }
         return SSLContext.getInstance("TLS").apply { init(arrayOf(manager), arrayOf(trust), null) }

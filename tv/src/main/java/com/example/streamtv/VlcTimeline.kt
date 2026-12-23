@@ -18,6 +18,7 @@ internal data class Progress(
 
 // Each TV owns one history shared by every controller. Never persist a URL or its query.
 internal class VlcTimeline(private val context: Context) {
+    private val audio = context.getSystemService(android.media.AudioManager::class.java)
     private val manager = context.getSystemService(MediaSessionManager::class.java)
     private val listener = ComponentName(context, VlcAccess::class.java)
     private val history = context.getSharedPreferences("vlc-resume", Context.MODE_PRIVATE)
@@ -31,6 +32,10 @@ internal class VlcTimeline(private val context: Context) {
     private var seekTime = 0L
     private var attemptedResume = false
     private var requestedStart = 0L
+    private var heardAudio = false
+    private var stallOffset = 0L
+    private var previousClock = 0L
+    private var previousSample = 0L
     private var latest: Progress? = null
     private var stoppedSession: android.media.session.MediaSession.Token? = null
     private var stoppedUpdate = -1L
@@ -117,13 +122,39 @@ internal class VlcTimeline(private val context: Context) {
             token = UUID.randomUUID().toString()
             source = title.takeIf { it.contains('.') && !it.contains('/') && !it.contains('?') }
         }
+        if (latest == null) heardAudio = false
         active = controller
         if (id != null) metadataId = id
         val playing = playback.state == PlaybackState.STATE_PLAYING
         val paused = playback.state == PlaybackState.STATE_PAUSED
+        // Android projects a PLAYING session's position even when VLC has run out
+        // of data. Only use loss of audio as a stall signal after this video has
+        // actually produced audio, so silent videos still have a working timeline.
+        val speed = playback.playbackSpeed.toDouble()
         val delta = if (playing && playback.lastPositionUpdateTime > 0)
-            ((now - playback.lastPositionUpdateTime).coerceAtLeast(0L) * playback.playbackSpeed.toDouble()).toLong() else 0L
-        var pos = (playback.position + delta).coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
+            ((now - playback.lastPositionUpdateTime).coerceAtLeast(0L) * speed).toLong() else 0L
+        val clock = (playback.position + delta).coerceAtLeast(0L)
+        val previous = latest
+        val audioActive = playing && audio.isMusicActive
+        if (audioActive) heardAudio = true
+        val buffering = !paused && (!playing || (heardAudio && !audioActive))
+        val advance = ((now - previousSample).coerceAtLeast(0L) * speed).toLong()
+        val capped = duration > 0 && clock >= duration && stallOffset > 0 &&
+            previousClock + advance >= duration - 250
+        val discontinuity = kotlin.math.abs(clock - (previousClock + advance)) > 1000L
+
+        // Trust explicit VLC state changes and seeks. Otherwise subtract time
+        // spent stalled, including after the platform clock reaches the end.
+        stallOffset = when {
+            previous == null || !playing || previous.state == "paused" || pendingSeek != null -> 0L
+            discontinuity && !capped -> 0L
+            buffering -> (clock - previous.position).coerceAtLeast(0L)
+            capped -> (clock - previous.position - advance).coerceAtLeast(0L)
+            else -> stallOffset
+        }
+        previousClock = clock
+        previousSample = now
+        var pos = (clock - stallOffset).coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
         val seekable = duration > 0 && playback.position >= 0 &&
             (playback.actions and PlaybackState.ACTION_SEEK_TO) != 0L
         if (seekable && (playing || paused) && requestedStart > 0 && !attemptedResume) {
@@ -139,9 +170,10 @@ internal class VlcTimeline(private val context: Context) {
             else pendingSeek = null
         }
         val label = source ?: title.takeIf { !it.contains("://") && !it.contains('?') } ?: "VLC"
-        val result = Progress(token, label, if (paused) "paused" else if (playing) "playing" else "buffering",
+        val result = Progress(token, label, if (paused) "paused" else if (buffering) "buffering" else "playing",
             pos, duration.coerceAtLeast(0), seekable)
-        if ((playing || paused) && (force || (paused && latest?.position != pos) || now - lastSave >= 3000))
+        if (force || (buffering && previous?.state != "buffering") ||
+            (paused && previous?.position != pos) || (!buffering && now - lastSave >= 3000))
             save(result)
         latest = result
         return result

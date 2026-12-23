@@ -15,10 +15,13 @@ import org.json.JSONObject
 import java.io.File
 
 class ReceiverService:Service(){
- var http:Server?=null;var nsd:NsdManager?=null;var reg:NsdManager.RegistrationListener?=null
+ @Volatile private var http: Server? = null
+ var nsd:NsdManager?=null;var reg:NsdManager.RegistrationListener?=null
  companion object {
   // The service and activity share the main thread and process.
   // Requests arrive on NanoHTTPD workers, while the activity runs on the main thread.
+  @Volatile internal var boundLan: ReceiverNetwork.Lan? = null
+   private set
   @Volatile var screenVisible = false
   @Volatile var running = false
    private set
@@ -39,34 +42,52 @@ class ReceiverService:Service(){
  override fun onCreate() {
   super.onCreate()
   startForeground(5, notification())
-  sampler.execute {
+  sampler.scheduleWithFixedDelay({
    try {
-   val server = Server(this)
+    refreshNetwork()
+    synchronized(this) { progress() }
+   } catch (e: Exception) {
+    android.util.Log.w("ReceiverService", e.javaClass.simpleName)
+   }
+  }, 0, 1, java.util.concurrent.TimeUnit.SECONDS)
+ }
+
+ private val main = Handler(Looper.getMainLooper())
+ private fun clearNetwork() {
+  ControllerAccess.get(this).cancel()
+  boundLan = null
+  updateRunning(false)
+  reg?.let { runCatching { nsd?.unregisterService(it) } }
+  reg = null
+ }
+
+ // Boot may precede Wi-Fi. Never fall back to a wildcard bind while waiting.
+ private fun refreshNetwork() {
+  val lan = ReceiverNetwork.current(this)
+  val previous = http
+  if (previous?.lan == lan) return
+  if (previous != null) {
+   http = null
+   main.post { if (!sampler.isShutdown) clearNetwork() }
+   previous.stop()
+  }
+  if (lan == null || sampler.isShutdown) return
+  val server = Server(this, lan)
+  try {
    server.makeSecure(ControllerAccess.get(this).tls(), arrayOf("TLSv1.2"))
    server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
-   Handler(mainLooper).post {
-    if (sampler.isShutdown) server.stop() else {
-     http = server
-     runCatching { advertise() }
-     updateRunning(true)
-     Toast.makeText(this, "Receiver is up and running", Toast.LENGTH_SHORT).show()
-    }
-   }
-   if (sampler.isShutdown) return@execute
-   sampler.scheduleWithFixedDelay({
-    try {
-     synchronized(this) { progress() }
-    } catch (e: Exception) {
-     android.util.Log.w("VlcTimeline", e.javaClass.simpleName)
-    }
-   }, 0, 1, java.util.concurrent.TimeUnit.SECONDS)
   } catch (e: Exception) {
-   android.util.Log.e("ReceiverService", "Receiver startup failed", e)
-   Handler(mainLooper).post {
-   Toast.makeText(this, "Could not start receiver", Toast.LENGTH_LONG).show()
-   stopSelf()
-   }
+   server.stop()
+   throw e
   }
+  http = server
+  main.post {
+   if (sampler.isShutdown || http !== server) server.stop() else {
+    boundLan = lan
+    runCatching { advertise() }
+    updateRunning(true)
+    Toast.makeText(this, "Receiver is up and running", Toast.LENGTH_SHORT).show()
+   }
   }
  }
 
@@ -210,10 +231,39 @@ class ReceiverService:Service(){
   check(VlcAccess.granted(this)) { "Enable VLC progress on the TV." }
   timeline.seek(media, position)
  }
- override fun onDestroy(){ControllerAccess.get(this).cancel();sampler.shutdown();http?.stop();updateRunning(false);reg?.let{runCatching{nsd?.unregisterService(it)}};super.onDestroy()}
+ override fun onDestroy() {
+  sampler.shutdown()
+  clearNetwork()
+  http?.stop()
+  http = null
+  super.onDestroy()
+ }
  override fun onBind(i:Intent?):IBinder?=null
 }
-class Server(val svc:ReceiverService):NanoHTTPD(8765){
+internal class Server(private val svc: ReceiverService, val lan: ReceiverNetwork.Lan) :
+ NanoHTTPD(requireNotNull(lan.address.hostAddress), 8765) {
+ // Reject off-subnet TCP peers before processing TLS, headers or request bodies.
+ override fun createClientHandler(socket: java.net.Socket, input: java.io.InputStream): ClientHandler {
+  if (!lan.accepts(socket) || ReceiverNetwork.current(svc) != lan) socket.close()
+  return super.createClientHandler(socket, input)
+ }
+
+ private val clients = java.util.concurrent.ConcurrentHashMap.newKeySet<ClientHandler>()
+ init {
+  setAsyncRunner(object : AsyncRunner {
+   override fun exec(handler: ClientHandler) {
+    if (clients.size >= 16) { handler.close(); return }
+    clients.add(handler)
+    kotlin.concurrent.thread(isDaemon = true, name = "Receiver HTTPS") { handler.run() }
+   }
+   override fun closed(handler: ClientHandler) { clients.remove(handler) }
+   override fun closeAll() { clients.toList().forEach { it.close() } }
+  })
+ }
+
+ private fun denied() = newFixedLengthResponse(Response.Status.UNAUTHORIZED, "application/json",
+  JSONObject().put("ok",false).put("error","Pair this device on the TV.").toString()).apply { closeConnection(true) }
+
  private fun readSubtitle(file: File): ByteArray {
   require(file.length() in 1L..2_097_152L) { "Choose an SRT file up to 2 MB." }
   val bytes = file.readBytes()
@@ -221,54 +271,79 @@ class Server(val svc:ReceiverService):NanoHTTPD(8765){
   return bytes
  }
 
- override fun serve(s:IHTTPSession):Response {
+ override fun serve(s: IHTTPSession): Response {
   return try {
-  val access = ControllerAccess.get(svc)
-  if (s.uri == "/pair/start" || s.uri == "/pair/finish") {
-   require(s.method == Method.POST && (s.headers["content-length"]?.toIntOrNull() ?: 0) in 1..2048)
-   require(s.headers["content-type"]?.startsWith("application/json") == true)
-   val body = HashMap<String,String>()
-   s.parseBody(body)
-   val input = JSONObject(requireNotNull(body["postData"]))
-   check(input.optString("id") == svc.receiverId) { "TV changed. Find TVs again." }
-   return response(if (s.uri == "/pair/start") access.begin(input) else access.finish(input))
-  }
-  if (!access.accepts(s.headers["authorization"])) {
-   if (s.uri == "/status" && s.method == Method.GET)
-    return response(JSONObject().put("id",svc.receiverId).put("name",svc.deviceName).put("state","locked"))
-   return newFixedLengthResponse(Response.Status.UNAUTHORIZED,"application/json",
-    JSONObject().put("ok",false).put("error","Pair this device on the TV.").toString())
-  }
-  if (s.uri == "/status" && s.method == Method.GET) return newFixedLengthResponse(Response.Status.OK, "application/json", svc.status().toString())
-  if(s.uri=="/health")return response(JSONObject().put("ok",true))
-  if (s.uri == "/seek" && s.method == Method.POST) {
-   val body = HashMap<String, String>()
-   s.parseBody(body)
-   val request = JSONObject(requireNotNull(body["postData"]))
-   svc.seek(request.getString("id"), request.getString("media"), request.getLong("positionMs"))
-   return response(JSONObject().put("ok", true))
-  }
-  if(s.uri=="/control"&&s.method==Method.POST){val m=HashMap<String,String>();s.parseBody(m);val j=JSONObject(requireNotNull(m["postData"]));svc.control(j.optString("action"));return response(JSONObject().put("ok",true))}
-  if (s.uri == "/subtitle" && s.method == Method.POST) {
-   val files = HashMap<String, String>()
+   if (!ReceiverService.running || ReceiverService.boundLan != lan || ReceiverNetwork.current(svc) != lan)
+    return denied()
+   val access = ControllerAccess.get(svc)
+   val auth = s.headers["authorization"]
+   val size = s.headers["content-length"]?.toLongOrNull() ?: 0L
+   val json = s.headers["content-type"]?.substringBefore(';')?.trim() == "application/json"
+   val pairing = s.uri == "/pair/start" || s.uri == "/pair/finish"
+   if (pairing) {
+    if (s.uri == "/pair/start" && !access.waiting())
+     return response(JSONObject().put("ok",false).put("error","Select Pair device on the TV first.")).apply { closeConnection(true) }
+    if (s.uri == "/pair/finish" && access.challenge() == null) return denied()
+    require(s.method == Method.POST && size in 1L..2048L && json && "transfer-encoding" !in s.headers)
+    val body = HashMap<String,String>()
+    s.parseBody(body)
+    val input = JSONObject(requireNotNull(body["postData"]))
+    check(input.optString("id") == svc.receiverId) { "TV changed. Find TVs again." }
+    return response(if (s.uri == "/pair/start") access.begin(input) else access.finish(input))
+   }
+
+   if (!access.accepts(auth)) {
+    // Discovery is read-only and carries no playback information.
+    if (s.uri == "/status" && s.method == Method.GET)
+     return response(JSONObject().put("id",svc.receiverId).put("name",svc.deviceName).put("state","locked"))
+    return denied()
+   }
+   if (s.uri == "/status" && s.method == Method.GET) return response(svc.status())
+   if (s.uri == "/health" && s.method == Method.GET) return response(JSONObject().put("ok",true))
+   if (s.method != Method.POST || s.uri !in setOf("/seek","/control","/subtitle","/play")) return denied()
+   val multipart = s.headers["content-type"]?.startsWith("multipart/form-data;") == true
+   require("transfer-encoding" !in s.headers && size in 1L..(if (multipart) 2300000L else 65536L))
+   require(if (s.uri == "/subtitle") multipart else json || (multipart && s.uri == "/play"))
+   val files = HashMap<String,String>()
    s.parseBody(files)
-   val path = requireNotNull(files["subtitle"]) { "Choose an SRT file first." }
-   svc.addSubtitle(readSubtitle(File(path)))
-   return response(JSONObject().put("ok", true).put("message", "Subtitle sent. VLC will reopen the stream."))
+   val input = if (json) JSONObject(requireNotNull(files["postData"])) else null
+   val subtitle = if (multipart) readSubtitle(File(requireNotNull(files["subtitle"]))) else null
+   // A device may have been removed while an upload was in progress.
+   val result = JSONObject().put("ok",true)
+   synchronized(svc) {
+    if (!access.accepts(auth) || ReceiverService.boundLan != lan || ReceiverNetwork.current(svc) != lan)
+     return denied()
+    when (s.uri) {
+     "/seek" -> {
+      val request = requireNotNull(input)
+      svc.seek(request.getString("id"), request.getString("media"), request.getLong("positionMs"))
+     }
+     "/control" -> {
+      val action = requireNotNull(input).getString("action")
+      require(action in setOf("play","pause","stop")) { "Unknown playback action." }
+      svc.control(action)
+     }
+     "/subtitle" -> {
+      svc.addSubtitle(requireNotNull(subtitle))
+      result.put("message","Subtitle sent. VLC will reopen the stream.")
+     }
+     "/play" -> {
+      val url = requireNotNull(input?.getString("url") ?: s.parms["url"])
+      svc.play(url, subtitle, resume = input?.optBoolean("resume",false) == true)
+      result.put("message","VLC launch requested")
+     }
+    }
+   }
+   response(result)
+  } catch (e: Exception) {
+   val message = if (e is IllegalStateException || e is IllegalArgumentException)
+    e.message ?: "Request failed" else "Invalid request"
+   response(JSONObject().put("ok",false).put("error",message)).apply { closeConnection(true) }
   }
-  if(s.uri=="/play"&&s.method==Method.POST){
-   val m=HashMap<String,String>();s.parseBody(m)
-   val request = m["postData"]?.let { JSONObject(it) }
-   val url = s.parms["url"] ?: request?.optString("url")
-   val resume = request?.optBoolean("resume", false) == true
-   if(url.isNullOrBlank()||(!url.startsWith("http://")&&!url.startsWith("https://")))return response(JSONObject().put("ok",false).put("error","Valid HTTP(S) URL required"))
-   val temp=m["subtitle"]?.let{File(it)}
-   val saved = temp?.let(::readSubtitle)
-   svc.play(url, saved, resume = resume)
-   return response(JSONObject().put("ok",true).put("message","VLC launch requested"))
-  }
-  response(JSONObject().put("ok",false).put("error","Not found"))
- }catch(e:Exception){response(JSONObject().put("ok",false).put("error",e.message?: "Request failed"))}
  }
- fun response(j:JSONObject):Response=newFixedLengthResponse(Response.Status.OK,"application/json",j.toString())
+
+ private fun response(data: JSONObject) =
+  newFixedLengthResponse(Response.Status.OK,"application/json",data.toString()).apply {
+   addHeader("Cache-Control","no-store")
+  }
 }

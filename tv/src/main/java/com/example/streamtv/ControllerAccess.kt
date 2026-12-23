@@ -47,6 +47,7 @@ internal class ControllerAccess(context: Context) {
     private val prefs = context.getSharedPreferences("controllers", Context.MODE_PRIVATE)
     private val random = SecureRandom()
     private val main = Handler(Looper.getMainLooper())
+    private var invitationUntil = 0L
     private var nextRequest = 0L
     private var pending: Challenge? = null
     private var fingerprint = ""
@@ -85,18 +86,33 @@ internal class ControllerAccess(context: Context) {
         return prefs.contains(hash(header.substring(7).toByteArray()))
     }
 
+    @Synchronized fun invite(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (!ReceiverService.screenVisible || !ReceiverService.running ||
+            now < nextRequest || challenge() != null) return false
+        invitationUntil = now + 120000L
+        val deadline = invitationUntil
+        changed()
+        main.postDelayed({ synchronized(this) { if (invitationUntil == deadline) cancel() } }, 120000L)
+        return true
+    }
+
+    @Synchronized fun waiting() = ReceiverService.screenVisible && ReceiverService.running &&
+        SystemClock.elapsedRealtime() < invitationUntil
+
     @Synchronized fun challenge() = pending?.takeIf {
         ReceiverService.screenVisible && SystemClock.elapsedRealtime() < it.deadline
     }
 
     @Synchronized fun cancel() {
+        invitationUntil = 0L
         pending = null
         changed()
     }
 
     @Synchronized fun begin(input: JSONObject): JSONObject {
         val now = SystemClock.elapsedRealtime()
-        check(ReceiverService.screenVisible && ReceiverService.running) { "Open Stream Controller on the TV first." }
+        check(waiting()) { "Select Pair device on the TV first." }
         check(challenge() == null && now >= nextRequest) { "A pairing request is active. Cancel it on the TV or wait." }
         check(prefs.all.size < 100) { "Remove an unused device in TV settings." }
         val name = input.getString("name").filter { it.isLetterOrDigit() || it in " ._()-" }.trim().take(44)
@@ -106,6 +122,7 @@ internal class ControllerAccess(context: Context) {
         val ticket = secret()
         val item = Challenge(name, mouse, ticket, random.nextInt(1000000).toString().padStart(6,'0'),
             fingerprint, now + 120000)
+        invitationUntil = 0L
         pending = item
         nextRequest = now + 5000
         changed()
@@ -116,7 +133,7 @@ internal class ControllerAccess(context: Context) {
     @Synchronized fun finish(input: JSONObject): JSONObject {
         val item = challenge()
         check(item != null && input.optString("ticket") == item.ticket) { "Code expired or cancelled. Request a new code." }
-        if (item.code != input.optString("code")) {
+        if (!MessageDigest.isEqual(item.code.toByteArray(),input.optString("code").toByteArray())) {
             if (--item.attempts == 0) {
                 nextRequest = SystemClock.elapsedRealtime() + 30000
                 cancel()

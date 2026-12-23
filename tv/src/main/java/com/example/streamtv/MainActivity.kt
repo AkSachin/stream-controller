@@ -128,7 +128,7 @@ class MainActivity : Activity() {
         }
         left.addView(label(when {
             !vlc -> "Install VLC for Android to play videos on this TV."
-            running -> "Select this TV on your phone or PC. Choose Pair device to see a code here."
+            running -> "Choose Pair device here first, then on your phone or PC."
             else -> "Connect your phone or PC to the same trusted Wi-Fi as this TV."
         },18))
         val primary = action(when {
@@ -143,7 +143,13 @@ class MainActivity : Activity() {
                 else -> startForegroundService(service)
             }
         }
-        left.addView(primary,LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(18) })
+        val buttons = LinearLayout(this)
+        val pairButton = if (running && vlc) action("Pair device") {
+            if (!access.invite()) toast("Please wait a moment before pairing again.")
+        } else null
+        if (pairButton != null) buttons.addView(pairButton)
+        buttons.addView(primary,LinearLayout.LayoutParams(-2,-2).apply { if (pairButton != null) marginStart=dp(10) })
+        left.addView(buttons,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(18) })
         if (!vlc && running) left.addView(action("Stop receiver") { stopService(service) })
         body.addView(left,LinearLayout.LayoutParams(0,-2,1.35f))
         body.addView(object: View(this) {
@@ -171,10 +177,10 @@ class MainActivity : Activity() {
             }
         },LinearLayout.LayoutParams(0,dp(240),1f))
         root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
-        if (running && vlc) settings.requestFocus() else primary.requestFocus()
+        (pairButton ?: primary).requestFocus()
         primary.id = View.generateViewId()
         settings.id = View.generateViewId()
-        settings.nextFocusDownId = primary.id
+        settings.nextFocusDownId = pairButton?.let { it.id = View.generateViewId(); it.id } ?: primary.id
         primary.nextFocusUpId = settings.id
     }
 
@@ -253,7 +259,7 @@ class MainActivity : Activity() {
 
     private fun LinearLayout.deviceRows() {
         val devices = access.devices()
-        addView(label(if (devices.isEmpty()) "No paired devices. Start the receiver, then select this TV and choose Pair device on your phone or PC."
+        addView(label(if (devices.isEmpty()) "No paired devices. Choose Pair device on the receiver home screen first."
             else "Select a device to remove streaming access, even if it’s offline.",16))
         devices.forEach { device ->
             val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(device.since))
@@ -302,7 +308,7 @@ class MainActivity : Activity() {
                     list.addView(label(deviceName,20))
                     address = label("",18)
                     list.addView(address)
-                    list.addView(label("Connect to the same trusted network. In Stream Controller on your phone or PC, choose this TV and select Pair device. Keep this screen open to see the code. Only pair devices you trust.",17))
+                    list.addView(label("Connect to the same trusted network. Choose Pair device on the TV first, then on your phone or PC. Keep this screen open to see the code. Only pair devices you trust.",17))
                     list.addView(label("VLC for Android is required. Android TV navigation and PC mouse control have separate permissions.",16))
                 }
                 else -> Unit
@@ -337,7 +343,8 @@ class MainActivity : Activity() {
         if (!ReceiverService.screenVisible || isFinishing) return
         val pair = access.challenge()
         val mouseRequest = PointerService.request
-        val item = pair ?: mouseRequest
+        val waiting = access.waiting()
+        val item = pair ?: if (waiting) access else mouseRequest
         if (showing === item) return
         prompt?.dismiss()
         showing = item
@@ -347,6 +354,7 @@ class MainActivity : Activity() {
                 .setMessage("Check that "+pair.check+" appears on your device. If it matches, enter this code there within two minutes.\n\n"+pair.code.chunked(3).joinToString("  ")+"\n\nOnly share this code with a device you trust.")
                 .setNegativeButton("Cancel") { _,_ -> access.cancel() }
                 .setOnCancelListener { access.cancel() }.show().apply {
+                    window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                     findViewById<TextView>(android.R.id.message)?.apply {
                         textSize = 19f
                         val content = android.text.SpannableString(text)
@@ -355,6 +363,11 @@ class MainActivity : Activity() {
                         text = content
                     }
                 }
+            waiting -> AlertDialog.Builder(this)
+                .setTitle("Ready to pair")
+                .setMessage("Within two minutes, select this TV and choose Pair device on your phone or PC. Cancel any request you don’t recognize.")
+                .setNegativeButton("Cancel") { _,_ -> access.cancel() }
+                .setOnCancelListener { access.cancel() }.show()
             mouseRequest != null -> AlertDialog.Builder(this)
                 .setTitle("Allow PC mouse?")
                 .setMessage("Only allow control if Windows shows "+mouseRequest.code)
@@ -394,6 +407,10 @@ class MainActivity : Activity() {
         if (!Settings.canDrawOverlays(this)) prefs.edit().putBoolean("setupComplete",false).apply()
         show(page)
         prompts()
+    }
+    override fun onPause() {
+        access.cancel()
+        super.onPause()
     }
     override fun onStop() {
         ReceiverService.screenVisible = false
